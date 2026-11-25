@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
-import { Menu, X, Sun, Moon, GraduationCap, RefreshCw } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Menu, X, Sun, Moon, GraduationCap, RefreshCw, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useTheme } from "@/context/useTheme";
 import ProfileSwitcher from "@/components/ProfileSwitcher";
 import {
@@ -10,11 +10,19 @@ import {
   COOKIE_CONSENT_RESOLVED_EVENT,
 } from "@/lib/onboarding";
 
+const GET_STARTED_ITEMS = [
+  { label: "Family Workshops", hint: "Guided sessions for the whole family", href: "/workshop", soon: false },
+  { label: "Desktop App", hint: "Early access — OS-level enforcement", href: "/desktop", soon: false },
+  { label: "Chapters Content Pack", hint: "Curated stories and lessons", href: "", soon: true },
+];
+
 export const Navigation = () => {
   const [isOpen, setIsOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
+  const [getStartedOpen, setGetStartedOpen] = useState(false);
+  const getStartedRef = useRef<HTMLDivElement>(null);
   // Drives the replay button's label: while the cookie choice is outstanding
   // the tour is queued rather than shown, so say so instead of looking dead.
   const [consentPending, setConsentPending] = useState(
@@ -25,6 +33,16 @@ export const Navigation = () => {
     const sync = () => setConsentPending(!isCookieConsentResolved());
     window.addEventListener(COOKIE_CONSENT_RESOLVED_EVENT, sync);
     return () => window.removeEventListener(COOKIE_CONSENT_RESOLVED_EVENT, sync);
+  }, []);
+
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => {
+      if (getStartedRef.current && !getStartedRef.current.contains(event.target as Node)) {
+        setGetStartedOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
   }, []);
 
   const replayTourTitle = consentPending
@@ -56,7 +74,6 @@ export const Navigation = () => {
     { label: "Support", href: "#support" },
     { label: "Blog", href: "/blog" },
     { label: "Commitments", href: "/family-commitments" },
-    { label: "Desktop", href: "/desktop" },
     { label: "Contact", href: "#contact" },
   ];
 
@@ -108,11 +125,53 @@ export const Navigation = () => {
 
             <div className="flex items-center space-x-2">
               <ProfileSwitcher />
-              <Link to="/workshop">
-                <Button className="bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-black shadow-xl shadow-green-500/20 transition-all duration-300 rounded-xl">
+              <div className="relative" ref={getStartedRef}>
+                <Button
+                  onClick={() => setGetStartedOpen((open) => !open)}
+                  aria-haspopup="menu"
+                  aria-expanded={getStartedOpen}
+                  className="bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-black shadow-xl shadow-green-500/20 transition-all duration-300 rounded-xl"
+                >
                   Get Started
+                  <ChevronDown className={`ml-1.5 h-4 w-4 transition-transform ${getStartedOpen ? "rotate-180" : ""}`} />
                 </Button>
-              </Link>
+                {getStartedOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-2 w-64 rounded-2xl border-2 border-border bg-white/95 dark:bg-black/95 backdrop-blur-xl p-1.5 shadow-2xl z-50"
+                  >
+                    {GET_STARTED_ITEMS.map((item) =>
+                      item.soon ? (
+                        <div
+                          key={item.label}
+                          className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl opacity-60 cursor-not-allowed"
+                        >
+                          <div>
+                            <div className="text-sm font-bold text-foreground">{item.label}</div>
+                            <div className="text-[11px] text-muted-foreground font-medium">{item.hint}</div>
+                          </div>
+                          <span className="shrink-0 text-[9px] font-black uppercase tracking-widest text-muted-foreground bg-white/10 px-2 py-0.5 rounded-full">
+                            Soon
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          key={item.label}
+                          role="menuitem"
+                          onClick={() => {
+                            setGetStartedOpen(false);
+                            navigate(item.href);
+                          }}
+                          className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-muted transition-colors"
+                        >
+                          <div className="text-sm font-bold text-foreground">{item.label}</div>
+                          <div className="text-[11px] text-muted-foreground font-medium">{item.hint}</div>
+                        </button>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -175,11 +234,36 @@ export const Navigation = () => {
               <div className="pt-2">
                 <ProfileSwitcher />
               </div>
-              <Link to="/workshop" onClick={toggleMenu} className="pt-2">
-                <Button className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-black shadow-lg rounded-xl h-12">
+              <div className="pt-2 space-y-1">
+                <div className="px-3 pb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
                   Get Started
-                </Button>
-              </Link>
+                </div>
+                {GET_STARTED_ITEMS.map((item) =>
+                  item.soon ? (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl opacity-60"
+                    >
+                      <div>
+                        <div className="text-base font-bold text-foreground">{item.label}</div>
+                        <div className="text-xs text-muted-foreground font-medium">{item.hint}</div>
+                      </div>
+                      <span className="shrink-0 text-[9px] font-black uppercase tracking-widest text-muted-foreground bg-white/10 px-2 py-0.5 rounded-full">
+                        Soon
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      key={item.label}
+                      onClick={() => handleNavClick(item.href)}
+                      className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-muted transition-colors"
+                    >
+                      <div className="text-base font-bold text-foreground">{item.label}</div>
+                      <div className="text-xs text-muted-foreground font-medium">{item.hint}</div>
+                    </button>
+                  ),
+                )}
+              </div>
             </div>
           </div>
         )}
