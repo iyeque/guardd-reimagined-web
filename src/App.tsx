@@ -13,6 +13,7 @@ import { COOKIE_CONSENT_KEY } from "@/lib/profiles";
 import { startDesktopEnforcement } from "@/lib/desktop-enforcement";
 import { DesktopApp } from "@/components/DesktopApp";
 import { isDesktop } from "@/components/DesktopPairing";
+import InstallPrompt from "@/components/InstallPrompt";
 
 function GlobalScrollHandler() {
   const { pathname, hash } = useLocation();
@@ -152,6 +153,7 @@ const App = () => {
         <BrowserRouter>
           <GlobalScrollHandler />
           <CanonicalTag />
+          <InstallPrompt />
           <Suspense fallback={<div className="min-h-screen flex items-center justify-center font-black uppercase tracking-tighter text-2xl animate-pulse">Loading Platform...</div>}>
             <Routes>
               <Route element={<Layout />}>
