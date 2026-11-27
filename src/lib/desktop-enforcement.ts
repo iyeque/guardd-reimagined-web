@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { apiFetch } from "@/lib/api-client";
 import type { CommitmentLike } from "@shared/commitment-rules";
-import { evaluateCommitmentRules } from "@shared/commitment-rules";
+import { evaluateCommitmentRules, commitmentBlockEndsAt } from "@shared/commitment-rules";
 import type { PointsLedger, Redemption } from "@shared/gamification";
 import { earnPoints, TASK_POINTS } from "@shared/gamification";
+import { sendDesktopNotification } from "@/lib/desktop-settings";
 
 // The API also returns a status field, which CommitmentLike does not model.
 type CommitmentWithStatus = CommitmentLike & { status?: string };
@@ -20,6 +21,7 @@ const API = "https://digitalguardianwellness.org/api/family";
 const SYNC_INTERVAL_MS = 30 * 60 * 1000;
 const COMPLETED_KEY = "dg_completed_commitments";
 const REDEMPTIONS_KEY = "dg_gamification_redemptions";
+const LAST_BLOCKED_KEY = "dg_last_blocked_domains";
 
 function isTauri(): boolean {
   return typeof window !== "undefined" && ("__TAURI__" in window || "__TAURI_INTERNALS__" in window);
@@ -187,6 +189,57 @@ function awardCommitmentPoints(commitments: CommitmentWithStatus[]) {
   saveSeenCompleted(seen);
 }
 
+// Boundary alerts are keyed off a *change* in the blocked set, never the raw
+// state: otherwise every launch and every focus sync would re-notify. A null
+// "previous" means first run — stay quiet until a real transition happens.
+function getLastBlocked(): string[] | null {
+  try {
+    const raw = localStorage.getItem(LAST_BLOCKED_KEY);
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return null;
+  }
+}
+
+function saveBlocked(domains: string[]): void {
+  try {
+    localStorage.setItem(LAST_BLOCKED_KEY, JSON.stringify(domains));
+  } catch {
+    // Storage unavailable — notifications just won't be deduped this session.
+  }
+}
+
+function domainSummary(domains: string[]): string {
+  const specific = domains.filter((d) => d !== "__blanket__");
+  if (!specific.length) return "All sites";
+  const [first, ...rest] = specific;
+  return rest.length ? `${first} and ${rest.length} more` : first;
+}
+
+function nextBlockEnd(commitments: CommitmentWithStatus[], now: Date): Date | null {
+  let best: Date | null = null;
+  for (const c of commitments) {
+    if (c.status === "completed") continue;
+    const end = commitmentBlockEndsAt(c, now);
+    if (end && (!best || end < best)) best = end;
+  }
+  return best;
+}
+
+function clockLabel(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+  } catch {
+    return date.toLocaleTimeString();
+  }
+}
+
 /** Apply enforcement: sync commitments and update hosts file. */
 export async function syncAndEnforce(): Promise<void> {
   if (!isTauri()) return;
@@ -195,6 +248,7 @@ export async function syncAndEnforce(): Promise<void> {
   if (!key) {
     try {
       await invoke("unblock_all");
+      saveBlocked([]);
     } catch {
       // ignore
     }
@@ -209,13 +263,35 @@ export async function syncAndEnforce(): Promise<void> {
 
     if (hasActiveRedemption()) {
       await invoke("unblock_all");
+      // The redemption confirmation (fired where the points are spent) is the
+      // user-facing explanation here — don't also send a generic "window ended".
+      saveBlocked([]);
       return;
     }
 
     const domains = computeBlockedDomains(commitments, member);
     const specificDomains = domains.filter((d) => d !== "__blanket__");
 
+    const previous = getLastBlocked();
     await invoke("block_domains", { domains: specificDomains });
+    saveBlocked(specificDomains);
+
+    if (previous !== null) {
+      const wasBlocked = previous.length > 0;
+      const nowBlocked = specificDomains.length > 0;
+      if (!wasBlocked && nowBlocked) {
+        const until = nextBlockEnd(commitments, new Date());
+        sendDesktopNotification(
+          "Screen-free time started",
+          `${domainSummary(specificDomains)} ${until ? `is blocked until ${clockLabel(until)}` : "is blocked during your agreed hours"}.`,
+        );
+      } else if (wasBlocked && !nowBlocked) {
+        sendDesktopNotification(
+          "Sites are open again",
+          "Your agreed screen-free window has ended and the block has lifted.",
+        );
+      }
+    }
   } catch (err) {
     console.error("[desktop-enforcement] sync failed:", err);
   }

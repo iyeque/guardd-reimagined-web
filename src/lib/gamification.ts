@@ -10,6 +10,7 @@ import {
   TASK_POINTS,
 } from "@shared/gamification";
 import { syncAndEnforce, publishRedemption } from "@/lib/desktop-enforcement";
+import { sendDesktopNotification } from "@/lib/desktop-settings";
 
 const LEDGER_KEY = "dg_gamification_ledger";
 const TASKS_KEY = "dg_gamification_tasks";
@@ -124,6 +125,25 @@ export function useGamification() {
     // Record server-side so the browser extension lifts each member's block too,
     // not just the desktop hosts block. The optional PIN satisfies the parent gate.
     for (const g of grants) void publishRedemption(g, pin);
+
+    // Confirm the lift on the desktop: the points are spent and the hosts block
+    // is about to come down, so say who benefits and exactly when it returns.
+    const expires = new Date(result.redemption.expiresAt);
+    let timeLabel = expires.toLocaleTimeString();
+    try {
+      timeLabel = new Intl.DateTimeFormat("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(expires);
+    } catch {
+      // Keep the locale fallback above.
+    }
+    sendDesktopNotification(
+      "Extra screen time active",
+      `${members.join(", ")} ${members.length > 1 ? "have" : "has"} ${result.redemption.minutesGranted} extra minutes until ${timeLabel}. Sites are unblocked now.`,
+    );
+
     return result.redemption;
   }, [ledger]);
 
