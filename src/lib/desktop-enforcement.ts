@@ -5,6 +5,7 @@ import { evaluateCommitmentRules, commitmentBlockEndsAt } from "@shared/commitme
 import type { PointsLedger, Redemption } from "@shared/gamification";
 import { earnPoints, TASK_POINTS } from "@shared/gamification";
 import { sendDesktopNotification } from "@/lib/desktop-settings";
+import { enforcementApi, isSuspended } from "@/lib/enforcement-state";
 
 // The API also returns a status field, which CommitmentLike does not model.
 type CommitmentWithStatus = CommitmentLike & { status?: string };
@@ -260,6 +261,24 @@ export async function syncAndEnforce(): Promise<void> {
     const member = localStorage.getItem("dg-member") || null;
 
     awardCommitmentPoints(commitments);
+
+    // Server-authoritative suspension: the device never decides for itself.
+    // If state cannot be read, fail closed and keep enforcing.
+    let suspended = false;
+    try {
+      suspended = isSuspended(await enforcementApi.state(key));
+    } catch (err) {
+      console.warn("[desktop-enforcement] enforcement state unavailable; continuing to enforce", err);
+    }
+    void invoke("set_enforcement_status", {
+      status: suspended ? "Suspended" : "Enforcing",
+    }).catch(() => {});
+
+    if (suspended) {
+      await invoke("unblock_all");
+      saveBlocked([]);
+      return;
+    }
 
     if (hasActiveRedemption()) {
       await invoke("unblock_all");

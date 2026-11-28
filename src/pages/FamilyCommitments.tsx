@@ -31,6 +31,7 @@ import { startExtensionTour } from "@/lib/extension-tour";
 import { DesktopPairing } from "@/components/DesktopPairing";
 import { GamificationPanel } from "@/components/GamificationPanel";
 import { ParentPinPanel } from "@/components/ParentPinPanel";
+import EnforcementControlPanel from "@/components/EnforcementControlPanel";
 import { useParentPin } from "@/context/ParentPinContext";
 import { installPath, ENFORCEMENT_LIMIT_NOTE, CHROME_STORE_URL } from "@/lib/extension-install";
 import type { CommitmentRules } from "@shared/schema";
@@ -992,6 +993,7 @@ const FamilyCommitments: React.FC = () => {
           <DesktopPairing />
           <GamificationPanel memberOptions={memberOptions} />
           <ParentPinPanel />
+          <EnforcementControlPanel />
 
           {/* The extension explainer — kept visible so the install CTA and the
               guided tour anchors stay reachable from every state. */}

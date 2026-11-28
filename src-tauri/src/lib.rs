@@ -79,6 +79,19 @@ fn send_notification(app: tauri::AppHandle, title: String, body: String) -> Resu
     Ok(())
 }
 
+/// Reflect server-authoritative enforcement state in the tray. This is a
+/// read-only status line: there is deliberately no suspend/resume command here.
+#[tauri::command]
+fn set_enforcement_status(app: tauri::AppHandle, status: String) -> Result<(), String> {
+    // The live value lives in the tooltip (a menu item's text is harder to
+    // reach at runtime) — still status-only, with no control the child can use.
+    if let Some(tray) = app.tray_by_id("main") {
+        tray.set_tooltip(Some(format!("Digital Guardian — Enforcement: {}", status)))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -90,15 +103,29 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![block_domains, unblock_all, send_notification])
+        .invoke_handler(tauri::generate_handler![
+            block_domains,
+            unblock_all,
+            send_notification,
+            set_enforcement_status
+        ])
         .setup(|app| {
             // System tray
             let show_item = MenuItem::with_id(app, "show", "Show Window", true, None::<&str>)?;
             let hide_item = MenuItem::with_id(app, "hide", "Hide to Tray", true, None::<&str>)?;
+            // Read-only status line. No suspend/resume item: a child on this
+            // device must not be able to lift their own agreement.
+            let status_item = MenuItem::with_id(
+                app,
+                "status",
+                "Enforcement status (see tooltip)",
+                false,
+                None::<&str>,
+            )?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show_item, &hide_item, &status_item, &quit_item])?;
 
-            let _tray = TrayIconBuilder::new()
+            let _tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Digital Guardian")
                 .menu(&menu)
@@ -115,6 +142,9 @@ pub fn run() {
                         }
                     }
                     "quit" => {
+                        // Deliberately do NOT clear the hosts block here. A child
+                        // could quit the app to lift their own agreement; policy
+                        // from the server, not process lifetime, decides this.
                         app.exit(0);
                     }
                     _ => {}

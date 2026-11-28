@@ -311,3 +311,28 @@ export const insertDesktopWaitlistSchema = createInsertSchema(desktopWaitlist)
   });
 export type DesktopWaitlist = typeof desktopWaitlist.$inferSelect;
 export type InsertDesktopWaitlist = z.infer<typeof insertDesktopWaitlistSchema>;
+
+// Governed suspension of family enforcement. The device never decides: the
+// client reads this state on sync and applies the hosts block only while the
+// state is inactive/expired. One row per family; the audit table is append-only
+// so a suspension is attributable and time-boxed rather than a tray toggle.
+export const familyEnforcementState = pgTable("family_enforcement_state", {
+  familyId: text("family_id").primaryKey(),
+  suspended: boolean("suspended").notNull().default(false),
+  suspendedUntil: timestamp("suspended_until"),
+  reason: text("reason"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const familyEnforcementAudit = pgTable("family_enforcement_audit", {
+  id: serial("id").primaryKey(),
+  familyId: text("family_id").notNull(),
+  action: text("action").notNull(), // "suspend" | "resume" | "expired"
+  reason: text("reason"),
+  minutes: integer("minutes"),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export type FamilyEnforcementState = typeof familyEnforcementState.$inferSelect;
+export type FamilyEnforcementAudit = typeof familyEnforcementAudit.$inferSelect;

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { searchFaqChunks, generateOpenRouterAnswer } from "./faq.js";
 import { db } from "./db.js";
 import { timingSafeEqual, randomBytes } from "node:crypto";
-import { faqChunks, familyCommitments, familyCommitmentMilestones, familyAccess, familyRedemptions, familyParentGate, desktopWaitlist } from "../shared/schema.js";
+import { faqChunks, familyCommitments, familyCommitmentMilestones, familyAccess, familyRedemptions, familyParentGate, desktopWaitlist, familyEnforcementState, familyEnforcementAudit } from "../shared/schema.js";
 import { eq, and, gte, desc } from "drizzle-orm";
 import { encryptField, decryptField } from "./crypto.js";
 import { hashSecret, verifySecret, generateRecoveryCode, isLocked, nextFailure, PIN_REGEX } from "./pin-crypto.js";
@@ -1139,6 +1139,119 @@ export function registerRoutes(app: Express) {
     } catch (err) {
       console.error("/api/family/redemptions GET failed:", err);
       res.status(500).json({ error: "Failed to load redemptions" });
+    }
+  });
+
+  // Governed enforcement suspension. Devices never decide for themselves:
+  // they read this state on sync. Expiry is applied on read as well, so a stale
+  // row can never keep a family unblocked indefinitely. Every change is
+  // PIN-gated when the family has opted into a PIN, and written to an audit log.
+  const readEnforcementState = async (familyId: string) => {
+    const [row] = await db
+      .select()
+      .from(familyEnforcementState)
+      .where(eq(familyEnforcementState.familyId, familyId))
+      .limit(1);
+    if (!row) {
+      return { suspended: false, suspendedUntil: null as number | null, reason: null as string | null };
+    }
+    const until = row.suspendedUntil ? row.suspendedUntil.getTime() : null;
+    const active = row.suspended && (until === null || until > Date.now());
+    return {
+      suspended: active,
+      suspendedUntil: active ? until : null,
+      reason: active ? row.reason : null,
+    };
+  };
+
+  app.get("/api/family/enforcement/state", requireFamilyAccess, async (req, res) => {
+    try {
+      const familyId = await resolveFamilyId(req);
+      if (!familyId) return res.status(400).json({ error: "familyId is required" });
+      res.json(await readEnforcementState(familyId));
+    } catch (err) {
+      console.error("enforcement state GET failed:", err);
+      res.status(500).json({ error: "Failed to read enforcement state" });
+    }
+  });
+
+  app.post("/api/family/enforcement/suspend", requireFamilyAccess, async (req, res) => {
+    try {
+      const familyId = await resolveFamilyId(req);
+      if (!familyId) return res.status(400).json({ error: "familyId is required" });
+      if (!(await requireParentPinIfSet(req, res, familyId))) return;
+      const body = z.object({
+        minutes: z.number().int().min(1).max(1440),
+        reason: z.string().trim().max(200).optional().default(""),
+      }).parse(req.body ?? {});
+      const until = new Date(Date.now() + body.minutes * 60 * 1000);
+      const values = {
+        familyId,
+        suspended: true,
+        suspendedUntil: until,
+        reason: body.reason,
+        updatedAt: new Date(),
+      };
+      await db.insert(familyEnforcementState).values(values).onConflictDoUpdate({
+        target: familyEnforcementState.familyId,
+        set: values,
+      });
+      await db.insert(familyEnforcementAudit).values({
+        familyId,
+        action: "suspend",
+        reason: body.reason,
+        minutes: body.minutes,
+        expiresAt: until,
+      });
+      res.json({ ok: true, ...(await readEnforcementState(familyId)) });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: "Suspension must be between 1 and 1440 minutes." });
+      }
+      console.error("enforcement suspend failed:", err);
+      res.status(500).json({ error: "Could not suspend enforcement" });
+    }
+  });
+
+  app.post("/api/family/enforcement/resume", requireFamilyAccess, async (req, res) => {
+    try {
+      const familyId = await resolveFamilyId(req);
+      if (!familyId) return res.status(400).json({ error: "familyId is required" });
+      if (!(await requireParentPinIfSet(req, res, familyId))) return;
+      const values = {
+        familyId,
+        suspended: false,
+        suspendedUntil: null,
+        reason: null,
+        updatedAt: new Date(),
+      };
+      await db.insert(familyEnforcementState).values(values).onConflictDoUpdate({
+        target: familyEnforcementState.familyId,
+        set: values,
+      });
+      await db.insert(familyEnforcementAudit).values({ familyId, action: "resume" });
+      res.json({ ok: true, ...(await readEnforcementState(familyId)) });
+    } catch (err) {
+      console.error("enforcement resume failed:", err);
+      res.status(500).json({ error: "Could not resume enforcement" });
+    }
+  });
+
+  app.get("/api/family/enforcement/audit", requireFamilyAccess, async (req, res) => {
+    try {
+      const familyId = await resolveFamilyId(req);
+      if (!familyId) return res.status(400).json({ error: "familyId is required" });
+      if (!(await requireParentPinIfSet(req, res, familyId))) return;
+      const rows = await db
+        .select()
+        .from(familyEnforcementAudit)
+        .where(eq(familyEnforcementAudit.familyId, familyId))
+        .orderBy(desc(familyEnforcementAudit.createdAt))
+        .limit(50);
+      res.json(rows);
+    } catch (err) {
+      console.error("enforcement audit failed:", err);
+      res.status(500).json({ error: "Failed to read enforcement audit" });
     }
   });
 
