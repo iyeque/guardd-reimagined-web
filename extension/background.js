@@ -85,16 +85,19 @@ async function sync() {
   }
 
   try {
-    const [commitmentsRes, chaptersRes] = await Promise.all([
+    const [commitmentsRes, chaptersRes, enforcementRes] = await Promise.all([
       fetch(`${API}/commitments`, {
         headers: { Authorization: `Bearer ${familyAccessKey}` },
       }),
       fetch(`${API}/chapters`, {
         headers: { Authorization: `Bearer ${familyAccessKey}` },
       }),
+      fetch(`${API}/enforcement/state`, {
+        headers: { Authorization: `Bearer ${familyAccessKey}` },
+      }),
     ]);
 
-    if (commitmentsRes.status === 401 || chaptersRes.status === 401) {
+    if (commitmentsRes.status === 401 || chaptersRes.status === 401 || enforcementRes.status === 401) {
       // A rejected key is a pairing problem, not a transient one — surface it
       // plainly instead of retrying every 30 minutes. Clear the rules too, so a
       // stale key cannot keep blocking sites forever.
@@ -110,6 +113,10 @@ async function sync() {
 
     const commitments = await commitmentsRes.json();
     const chaptersData = await chaptersRes.json();
+    // Fail closed: an unreadable state means keep enforcing.
+    const enforcementState = enforcementRes.ok
+      ? await enforcementRes.json()
+      : { suspended: false, suspendedUntil: null };
 
     // Map the family's content packs into chapter objects. `chapter` lives in
     // shared/chapters.ts, which is bundled as DGChapters — not DGRules.
@@ -137,6 +144,7 @@ async function sync() {
       commitments,
       chapters,
       redemptions,
+      enforcementState,
       syncedAt: Date.now(),
       syncError: null,
       ...(who?.ok ? { familyId: who.familyId, deviceLabel: who.deviceLabel } : {}),
@@ -191,9 +199,18 @@ function redemptionFor(redemptions, member, now) {
   return null;
 }
 
+/** A parent's governed suspension, read from the server. Expiry is checked
+ *  locally too, so a cached state can never keep sites unblocked past its end.
+ *  Fail closed: no/unknown state means keep enforcing. */
+function isSuspended(state, now) {
+  if (!state?.suspended) return false;
+  return state.suspendedUntil === null || Number(state.suspendedUntil) > now.getTime();
+}
+
 async function evaluateHost(hostname) {
-  const { commitments, chapters, member, redemptions } = await chrome.storage.local.get(["commitments", "chapters", "member", "redemptions"]);
+  const { commitments, chapters, member, redemptions, enforcementState } = await chrome.storage.local.get(["commitments", "chapters", "member", "redemptions", "enforcementState"]);
   if (!commitments && !chapters) return { blocked: false, reminded: false };
+  if (isSuspended(enforcementState, new Date())) return { blocked: false, reminded: false };
   // An active redemption grants extra screen time: suppress both blocks and
   // reminders for this member until it expires.
   if (redemptionFor(redemptions, member, new Date())) return { blocked: false, reminded: false };
@@ -289,9 +306,10 @@ async function evaluateHost(hostname) {
  * blocks exactly what the web app says it will.
  */
 async function applyRules(commitments, chapters) {
-  const { member, redemptions } = await chrome.storage.local.get(["member", "redemptions"]);
+  const { member, redemptions, enforcementState } = await chrome.storage.local.get(["member", "redemptions", "enforcementState"]);
   const now = new Date();
-  // An active redemption for this member lifts every block until it expires.
+  // A governed suspension or an active redemption both lift every block.
+  const suspended = isSuspended(enforcementState, now);
   const redemption = redemptionFor(redemptions, member, now);
 
   // Completed commitments are history — see enforceable().
@@ -314,7 +332,7 @@ async function applyRules(commitments, chapters) {
 
   // Specific domains (commitments + content packs) currently blocked. Skipped
   // entirely while a redemption is active for this member.
-  for (const domain of redemption ? [] : [...domains].sort()) {
+  for (const domain of suspended || redemption ? [] : [...domains].sort()) {
     const blocked = DGRules.evaluateCommitmentRules(inForce, {
       hostname: domain,
       member: member || null,
@@ -340,7 +358,7 @@ async function applyRules(commitments, chapters) {
   // origin so the family's agreed screen-free period is enforced at the browser
   // level. Fire-and-forget only makes sense if host_permissions covers all
   // origins — so this is why manifest.json declares "<all_urls>".
-  const blanket = redemption ? null : blanketVerdict(inForce, member, now);
+  const blanket = suspended || redemption ? null : blanketVerdict(inForce, member, now);
   if (blanket?.action === "block") {
     addRules.push({
       id: id++,
@@ -376,10 +394,12 @@ async function applyRules(commitments, chapters) {
       blocked: addRules.map((r) => r.condition.requestDomains?.[0] ?? "all"),
       blanket: redemption ? null : (blanketVerdict(commitments, member, now)?.action ?? null),
       redemptionUntil: redemption ? Number(redemption.expiresAt) : null,
+      suspended,
+      suspendedUntil: Number(enforcementState?.suspendedUntil) || null,
     },
   });
 
-  armNextBoundary(commitments, redemption ? Number(redemption.expiresAt) : null);
+  armNextBoundary(commitments, redemption ? Number(redemption.expiresAt) : null, enforcementState?.suspendedUntil);
 }
 
 /** Does `w` cover the given weekday and minute-of-day? Handles windows that
@@ -441,12 +461,17 @@ function parseClock(value) {
 }
 
 /** Arm an alarm for the next window edge so the rule set is re-applied then. */
-function armNextBoundary(commitments, redemptionExpiry) {
+function armNextBoundary(commitments, redemptionExpiry, suspensionExpiry) {
   let next = nextWindowBoundary(commitments);
   // A redemption expiry is also a boundary: when the extra time runs out the
   // block must re-apply, even if no commitment window edge falls sooner.
   if (redemptionExpiry && redemptionExpiry > Date.now() && (next === null || redemptionExpiry < next)) {
     next = redemptionExpiry;
+  }
+  // Same for a governed suspension lapsing — re-arm exactly when it ends.
+  const suspensionEnd = Number(suspensionExpiry) || 0;
+  if (suspensionEnd > Date.now() && (next === null || suspensionEnd < next)) {
+    next = suspensionEnd;
   }
   if (!next) return;
   // Alarms fire no sooner than a minute out. A boundary closer than that would
@@ -503,17 +528,28 @@ function nextWindowBoundary(commitments) {
 async function pollRedemptions() {
   const { familyAccessKey } = await chrome.storage.sync.get("familyAccessKey");
   if (!familyAccessKey) return;
-  const res = await fetch(`${API}/redemptions`, {
+  const [res, stateRes] = await Promise.all([
+    fetch(`${API}/redemptions`, {
       headers: { Authorization: `Bearer ${familyAccessKey}` },
-  }).catch(() => null);
+    }).catch(() => null),
+    fetch(`${API}/enforcement/state`, {
+      headers: { Authorization: `Bearer ${familyAccessKey}` },
+    }).catch(() => null),
+  ]);
   if (!res || !res.ok) return;
   const redemptions = await res.json();
-  const { redemptions: prev, commitments, chapters } = await chrome.storage.local.get(["redemptions", "commitments", "chapters"]);
-  const changed = JSON.stringify(redemptions ?? []) !== JSON.stringify(prev ?? []);
-  await chrome.storage.local.set({ redemptions: redemptions ?? [] });
+  // A state-read failure leaves the cached value alone (fail closed).
+  const enforcementState = stateRes?.ok ? await stateRes.json() : null;
+  const { redemptions: prev, enforcementState: prevState, commitments, chapters } = await chrome.storage.local.get(["redemptions", "enforcementState", "commitments", "chapters"]);
+  const changed = JSON.stringify(redemptions ?? []) !== JSON.stringify(prev ?? [])
+    || (enforcementState !== null && JSON.stringify(enforcementState) !== JSON.stringify(prevState ?? null));
+  await chrome.storage.local.set({
+    redemptions: redemptions ?? [],
+    ...(enforcementState !== null ? { enforcementState } : {}),
+  });
   if (changed) await applyRules(commitments ?? [], chapters ?? []);
 }
 
 // Reached through a global because a service worker has no module system. Lets
 // the rule builders be tested without loading the extension into a browser.
-globalThis.__dgTestHooks = { applyRules, nextWindowBoundary, evaluateHost, redemptionFor };
+globalThis.__dgTestHooks = { applyRules, nextWindowBoundary, evaluateHost, redemptionFor, isSuspended };

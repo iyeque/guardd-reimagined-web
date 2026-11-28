@@ -165,6 +165,34 @@ describe("extension enforcement path", () => {
     expect(verdict.blocked).toBe(true);
   });
 
+  it("honours a live governed suspension read from the server", async () => {
+    const { hooks } = loadExtension({
+      commitments: [blockingCommitment],
+      chapters: [],
+      member: null,
+      enforcementState: {
+        suspended: true,
+        suspendedUntil: FIXED_NOW_MS + 3_600_000,
+        reason: "family evening",
+      },
+    });
+
+    const verdict = await hooks.evaluateHost("facebook.com");
+    expect(verdict.blocked).toBe(false);
+  });
+
+  it("re-enforces once a suspension has expired", async () => {
+    const { hooks } = loadExtension({
+      commitments: [blockingCommitment],
+      chapters: [],
+      member: null,
+      enforcementState: { suspended: true, suspendedUntil: FIXED_NOW_MS - 1, reason: "family evening" },
+    });
+
+    const verdict = await hooks.evaluateHost("facebook.com");
+    expect(verdict.blocked).toBe(true);
+  });
+
   it("leaves an unrelated site alone", async () => {
     const { hooks } = loadExtension({
       commitments: [blockingCommitment],
