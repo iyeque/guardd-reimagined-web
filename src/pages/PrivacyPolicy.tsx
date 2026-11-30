@@ -136,9 +136,9 @@ const PrivacyPolicy = () => {
               are using, and we avoid unnecessary tracking.
             </p>
             <p>
-              If our platform ever collects personal information from a child, we intend to handle it with
-              higher privacy defaults and to make sure a parent or guardian can review or delete it where the
-              law requires it.
+              A child profile can have a nickname and progress records. Welli answers for child and family
+              profiles are built from our own curated guides and are never sent to a language-model provider.
+              A parent or guardian can ask us to review or delete a child's information.
             </p>
           </div>
         </section>
@@ -167,12 +167,12 @@ const PrivacyPolicy = () => {
               </p>
             </div>
             <div className="dark:bg-white/5 bg-slate-50 rounded-2xl p-5 dark:border-white/10 border-slate-200">
-              <h3 className="dark:text-white text-slate-900 font-semibold mb-2">IPFS Metadata Pinning</h3>
+              <h3 className="dark:text-white text-slate-900 font-semibold mb-2">IPFS Metadata Pinning (planned, not in use)</h3>
               <p className="dark:text-white/70 text-slate-700 leading-relaxed text-sm">
-                When IPFS pinning is enabled (via Pinata), commitment metadata is pinned to the InterPlanetary
-                File System for decentralized storage. This data is publicly accessible to anyone with the
-                content identifier (CID). Families can opt out of IPFS pinning — when disabled, only a local
-                cryptographic hash is stored.
+                Decentralised pinning via IPFS is a future plan, not a feature in use today. No commitment
+                metadata is currently published to IPFS or to Pinata. If we introduce it, this policy will be
+                updated first and any required parental consent will be obtained before child-linked
+                information is published. Today only a local cryptographic hash is kept for this purpose.
               </p>
             </div>
             <div className="dark:bg-white/5 bg-slate-50 rounded-2xl p-5 dark:border-white/10 border-slate-200">
@@ -193,27 +193,33 @@ const PrivacyPolicy = () => {
             AI Assistant (Welli) &amp; Third-Party Services
           </h2>
           <p className="dark:text-white/70 text-slate-700 leading-relaxed">
-            Digital Guardian Wellness includes an AI assistant named "Welli" that answers questions about
-            digital safety, screen time, and site navigation. When you use Welli, your question text is sent
-            to a third-party language-model provider (OpenRouter / the configured model provider) to generate
-            a response. <strong>We do not control how that provider processes, stores, or retains your input.</strong>
+            Digital Guardian Wellness includes an assistant named "Welli" that answers questions about
+            digital safety, screen time, and site navigation. For child, family and unselected profiles,
+            Welli answers from our own curated guides only — the question is matched to existing FAQ entries
+            on our server and is <strong>never sent to a language-model provider</strong>. For an explicitly
+            adult (parent) profile, Welli can additionally use a generic hosted language model through
+            OpenRouter. That model is not trained or fine-tuned on your family's data, and it is not hosted by
+            us. <strong>We do not control how that provider processes, stores, or retains your input.</strong>
           </p>
           <div className="mt-4 space-y-3 dark:text-white/70 text-slate-700 leading-relaxed">
             <p>
-              <span className="font-semibold dark:text-white text-slate-900">What is sent:</span> only the
-              text of your question and a small set of curated FAQ context. We do not attach your name, email,
-              account ID, or family data to the request.
+              <span className="font-semibold dark:text-white text-slate-900">What is sent:</span> for child,
+              family and unselected profiles, nothing is sent to a model provider — the answer is assembled
+              from our own curated FAQ entries. For an adult (parent) profile using the model path, only the
+              text of your question and a small set of curated FAQ context are sent. We do not attach your
+              name, email, account ID, or family data to the request.
             </p>
             <p>
-              <span className="font-semibold dark:text-white text-slate-900">Third-party handling:</span> the
-              provider may log, retain, or use inputs according to its own privacy policy and terms. Please
-              review OpenRouter's privacy policy before using Welli if this matters to you. We cannot delete
-              data once it has been sent to the provider.
+              <span className="font-semibold dark:text-white text-slate-900">Third-party handling:</span> this
+              applies only to the adult model path. The provider may log, retain, or use inputs according to its
+              own privacy policy and terms. Please review OpenRouter's privacy policy before using that path.
+              We cannot delete data once it has been sent to the provider.
             </p>
             <p>
               <span className="font-semibold dark:text-white text-slate-900">Your choice:</span> Welli is
-              optional. If you prefer not to send questions to a third party, do not use the chat widget —
-              all other site features work without it.
+              optional. Curated answers are the default for child and family profiles and involve no outside
+              service. Adults who do not want their questions sent to a third party can keep using the curated
+              answers instead. All other site features work without Welli.
             </p>
           </div>
           <div className="mt-6 space-y-3">
@@ -221,9 +227,9 @@ const PrivacyPolicy = () => {
             <ul className="space-y-2 text-sm dark:text-white/70 text-slate-700">
               <li><span className="font-semibold">Neon (Postgres)</span> — cloud database for family commitments and progress.</li>
               <li><span className="font-semibold">Vercel</span> — hosting and optional analytics (analytics disabled until consent).</li>
-              <li><span className="font-semibold">Pinata (optional)</span> — IPFS pinning of commitment metadata.</li>
+              <li><span className="font-semibold">Pinata (planned, not in use)</span> — intended for optional IPFS pinning; no data is sent to it today.</li>
               <li><span className="font-semibold">Google reCAPTCHA</span> — bot protection on forms.</li>
-              <li><span className="font-semibold">OpenRouter</span> — LLM inference for the Welli assistant.</li>
+              <li><span className="font-semibold">OpenRouter</span> — hosted-model inference for the adult Welli path only; no child or family profile questions are sent to it.</li>
             </ul>
           </div>
         </section>
@@ -387,7 +393,7 @@ const PrivacyPolicy = () => {
           <ul className="list-disc pl-5 -mt-2 space-y-2 text-slate-300">
             <li>
               <span className="font-semibold text-slate-100">Personally identifiable information:</span>
-              <span className="text-slate-300"> None collected.</span>
+              <span className="text-slate-300"> A profile nickname if you enter one, family member names in commitments, and an email address if you contact us or join a waitlist.</span>
             </li>
             <li>
               <span className="font-semibold text-slate-100">Health information:</span>
@@ -399,11 +405,11 @@ const PrivacyPolicy = () => {
             </li>
             <li>
               <span className="font-semibold text-slate-100">Authentication information:</span>
-              <span className="text-slate-300"> None collected. The only credential is the family access key, and it stays local on the device.</span>
+              <span className="text-slate-300"> No passwords. A per-device family access key is stored on your device and sent to our server to identify which family's commitments to fetch.</span>
             </li>
             <li>
               <span className="font-semibold text-slate-100">Personal communications:</span>
-              <span className="text-slate-300"> None collected.</span>
+              <span className="text-slate-300"> Messages you send through the contact form are stored so we can reply to you.</span>
             </li>
             <li>
               <span className="font-semibold text-slate-100">Location:</span>
@@ -415,7 +421,11 @@ const PrivacyPolicy = () => {
             </li>
             <li>
               <span className="font-semibold text-slate-100">User activity:</span>
-              <span className="text-slate-300"> None collected. No mouse, scroll, keystroke, or network monitoring beyond the rule engine's own enforcement.</span>
+              <span className="text-slate-300"> Course, workshop and game progress and completion records are stored per profile. No mouse, scroll, keystroke or network monitoring beyond the rule engine's own enforcement.</span>
+            </li>
+            <li>
+              <span className="font-semibold text-slate-100">Children's information:</span>
+              <span className="text-slate-300"> A child profile may have a nickname. Welli answers for child and family profiles come from curated guides only, with no question sent to a language-model provider.</span>
             </li>
             <li>
               <span className="font-semibold text-slate-100">Website content:</span>
@@ -461,8 +471,9 @@ const PrivacyPolicy = () => {
           <p className="dark:text-white/70 text-slate-700 leading-relaxed mb-4">
             <span className="font-semibold dark:text-white text-slate-900">Retention periods:</span> family
             commitment data is retained until you request deletion. Workshop progress and assessment results
-            are retained for as long as your account is active. Welli question text sent to OpenRouter is
-            subject to OpenRouter's own retention policy, which we do not control.
+            are retained for as long as your account is active. Welli questions sent through the adult
+            model path are subject to OpenRouter's own retention policy, which we do not control; questions
+            from child and family profiles are not sent to that provider at all.
           </p>
           <p className="dark:text-white/70 text-slate-700 leading-relaxed">
             <span className="font-semibold dark:text-white text-slate-900">Data controller:</span> Digital

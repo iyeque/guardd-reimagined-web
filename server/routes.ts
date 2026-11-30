@@ -7,6 +7,7 @@ import { isEventExpired } from "../shared/event-expiry.js";
 import axios from "axios";
 import { z } from "zod";
 import { searchFaqChunks, generateOpenRouterAnswer } from "./faq.js";
+import { buildFaqOnlyAnswer } from "../shared/faq-answer.js";
 import { db } from "./db.js";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { faqChunks, familyCommitments, familyCommitmentMilestones, familyAccess, familyRedemptions, familyParentGate, desktopWaitlist, familyEnforcementState, familyEnforcementAudit } from "../shared/schema.js";
@@ -636,7 +637,12 @@ export function registerRoutes(app: Express) {
   // FAQ: Ask a question (RAG-style retrieval)
   app.post("/api/faq/ask", async (req, res) => {
     try {
-      const { question } = z.object({ question: z.string().min(3) }).parse(req.body);
+      // Only an explicitly adult profile gets the hosted-model path. Child,
+      // family (mixed) and missing modes fail closed to curated chunks, so a
+      // child's question never leaves the browser for a third-party provider.
+      const { question, mode } = z
+        .object({ question: z.string().min(3), mode: z.enum(["parent", "child", "family"]).optional() })
+        .parse(req.body);
       const qLower = question.toLowerCase().trim();
       const isGreeting = /^(hi|hello|hey|yo|sup|howdy|greetings|good (morning|afternoon|evening))[\s!?.]*$/.test(qLower);
       const isIdentity = /(who are you|what are you|what'?s your name|your name|who is welli|tell me about yourself|introduce yourself)/.test(qLower);
@@ -658,13 +664,15 @@ export function registerRoutes(app: Express) {
         });
       }
 
+      const sources = chunks.map((c) => ({ title: c.title, category: c.category }));
+      if (mode !== "parent") {
+        return res.json({ answer: buildFaqOnlyAnswer(chunks), sources, mode: "curated" });
+      }
+
       const context = chunks.map((c) => `[${c.category}] ${c.title}: ${c.content}`).join("\n\n");
       const answer = await generateOpenRouterAnswer(question, context);
 
-      res.json({
-        answer,
-        sources: chunks.map((c) => ({ title: c.title, category: c.category })),
-      });
+      res.json({ answer, sources, mode: "model" });
     } catch (err) {
       console.error("/api/faq/ask failed:", err);
       res.status(400).json({ error: "Invalid request. Please send a question with at least 3 characters." });

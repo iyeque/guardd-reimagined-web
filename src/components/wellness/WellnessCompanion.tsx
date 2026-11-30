@@ -2,7 +2,7 @@ import { useState, FC, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useWellness, type ContentAgeGroup } from "@/context/WellnessContext";
 import { useNavigate } from "react-router-dom";
-import { useProfileId } from "@/context/ProfileContext";
+import { useProfile, useProfileId } from "@/context/ProfileContext";
 import {
   buildCompanionExportBlob,
   previewBlob,
@@ -125,6 +125,11 @@ export const WellnessCompanion: FC = () => {
   const { mode, setMode, contentAgeGroup, setContentAgeGroup } = useWellness();
   const navigate = useNavigate();
   const profileId = useProfileId();
+  // Fail closed: an unknown profile is treated as a child so Welli stays on the
+  // curated, no-third-party path. Only an explicit parent profile uses the model.
+  const { currentProfile } = useProfile();
+  const profileMode = currentProfile?.mode ?? "child";
+  const curatedOnly = profileMode !== "parent";
   const storageKey = getCompanionStorageKey(profileId);
 
   const [message, setMessage] = useState("");
@@ -226,7 +231,7 @@ export const WellnessCompanion: FC = () => {
       const res = await fetch("/api/faq/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, mode: profileMode }),
       });
       const data = await res.json();
       setFaqHistory((h) => [
@@ -480,6 +485,11 @@ export const WellnessCompanion: FC = () => {
                     {faqLoading ? "..." : "Ask"}
                   </button>
                 </div>
+                {curatedOnly && (
+                  <p className="mt-2 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+                    Answers come from our curated guides only — your question is not sent to an outside service.
+                  </p>
+                )}
                 <button
                   onClick={() => setFaqMode(!faqMode)}
                   className="mt-2 text-[10px] font-black text-slate-500 hover:text-[#4FD1C5] transition-colors"
