@@ -29,6 +29,7 @@ const PAGES = [
   { path: "/blog", priority: "0.8", changefreq: "weekly" },
   { path: "/videos", priority: "0.7", changefreq: "weekly" },
   { path: "/community", priority: "0.7", changefreq: "weekly" },
+  { path: "/desktop", priority: "0.7", changefreq: "monthly" },
   { path: "/games", priority: "0.6", changefreq: "monthly" },
   { path: "/privacy-policy", priority: "0.3", changefreq: "yearly" },
   { path: "/terms-of-service", priority: "0.3", changefreq: "yearly" },
