@@ -1,0 +1,8 @@
+node_modules/
+.expo/
+dist/
+*.log
+# Generated native project (CNG) — rebuilt by prebuild/EAS
+/android/
+# But keep the local module's native sources
+!/modules/dg-enforcement/android/

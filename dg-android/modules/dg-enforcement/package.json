@@ -1,0 +1,15 @@
+{
+  "name": "dg-enforcement",
+  "version": "0.1.0",
+  "description": "Digital Guardian Android enforcement module (VPN + accessibility)",
+  "main": "index.ts",
+  "keywords": ["expo", "expo-module", "android"],
+  "license": "MIT",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "modules": ["dg.enforcement.DgEnforcementModule"]
+      }
+    }
+  }
+}

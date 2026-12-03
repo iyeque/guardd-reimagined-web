@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "dg-android",
+    "slug": "dg-android",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.digitalguardian.android",
+      "adaptiveIcon": {
+        "backgroundColor": "#0a2540",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "aad8ac2b-215e-4b0e-b4f9-97b53f0c6340"
+      }
+    },
+    "owner": "iyeque"
+  }
+}
