@@ -21,7 +21,7 @@ class DgEnforcementModule : Module() {
 
             val pending = VpnService.prepare(ctx)
             if (pending != null) {
-                if (activity != null) runCatching { pending.start(activity) }
+                if (activity != null) runCatching { pending.send(activity, 0, null) }
                 return@AsyncFunction false
             }
 
