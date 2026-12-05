@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Button, StyleSheet, Text, View, TextInput, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { hasVpnConsent, startBlocking, stopBlocking } from './modules/dg-enforcement';
+import { hasVpnConsent, startBlocking, stopBlocking, openVpnSettings, lastConsentError } from './modules/dg-enforcement';
 
 type Phase = 'checking' | 'ready' | 'waiting' | 'running';
 
@@ -74,6 +74,11 @@ export default function App() {
     setPhase('waiting');
     setMessage('Waiting for VPN permission…');
     await attemptStart(list);
+    // If the system dialog could not be launched, tell the user why.
+    if ((phase === 'waiting') && !(await hasVpnConsent().catch(() => false))) {
+      const err = await lastConsentError().catch(() => null);
+      if (err) setMessage('Could not show the VPN prompt. Use "Open VPN settings" below.');
+    }
   }
 
   async function onStop() {
@@ -105,6 +110,11 @@ export default function App() {
         <Button title="Start enforcement" onPress={onStart} disabled={phase === 'running'} />
         <Button title="Stop enforcement" onPress={onStop} disabled={phase !== 'running'} />
       </View>
+      {phase === 'waiting' && (
+        <View style={styles.row}>
+          <Button title="Open VPN settings" onPress={async () => { await openVpnSettings(); }} />
+        </View>
+      )}
       <Text style={styles.hint}>
         Blocks listed domains at the VPN layer. No sync yet.
       </Text>

@@ -17,3 +17,11 @@ export function stopBlocking(): Promise<boolean> {
 export function setBlockedApps(apps: string[]): Promise<boolean> {
   return Native.setBlockedApps(apps);
 }
+
+export function openVpnSettings(): Promise<boolean> {
+  return Native.openVpnSettings();
+}
+
+export function lastConsentError(): Promise<string | null> {
+  return Native.lastConsentError();
+}
