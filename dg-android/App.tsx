@@ -1,80 +1,99 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, StyleSheet, Text, View, TextInput, Alert } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Button, StyleSheet, Text, View, TextInput, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { hasVpnConsent, startBlocking, stopBlocking } from './modules/dg-enforcement';
-import { AppState, AppStateStatus } from 'react-native';
+
+type Phase = 'checking' | 'ready' | 'waiting' | 'running';
 
 export default function App() {
   const [domains, setDomains] = useState('example.com');
-  const [consented, setConsented] = useState<boolean | null>(null);
-  const [running, setRunning] = useState(false);
-  // Domains the user asked to block; if the consent dialog was showing,
-  // auto-retry startBlocking once consent is granted and the app resumes.
+  const [phase, setPhase] = useState<Phase>('checking');
+  const [message, setMessage] = useState('Starting…');
   const pendingDomains = useRef<string[] | null>(null);
+  const retrying = useRef(false);
 
-  useEffect(() => {
-    const checkConsent = async () => {
-      const has = await hasVpnConsent().catch(() => false);
-      setConsented(has);
-      // Auto-retry: consent just granted (or app foregrounded after the
-      // system VPN dialog) and we have a pending start -> retry once.
-      if (has && pendingDomains.current) {
-        const list = pendingDomains.current;
-        pendingDomains.current = null;
-        const ok = await startBlocking(list);
-        if (ok) setRunning(true);
-      }
-    };
-    checkConsent();
-
-    const handleAppStateChange = (nextState: AppStateStatus) => {
-      if (nextState === 'active') checkConsent();
-    };
-    const subscription = AppState.addEventListener('change', handleAppStateChange);
-    return () => subscription.remove();
-  }, []);
-
-  async function onStart() {
+  const attemptStart = useCallback(async (list: string[]) => {
+    if (retrying.current) return;
+    retrying.current = true;
     try {
-      const list = domains.split(',').map((d) => d.trim()).filter(Boolean);
-      pendingDomains.current = list;
       const ok = await startBlocking(list);
       if (ok) {
-        setRunning(true);
+        setPhase('running');
+        setMessage(`Enforcing: ON — blocking ${list.join(', ') || '(no domains)'}`);
         Alert.alert('Enforcement started', list.join(', ') || '(no domains)');
       } else {
-        // startBlocking returns false when it launched the system consent
-        // dialog (or when no activity is available to show it). If the app
-        // already has consent but still returned false, surface a clear error.
-        const has = await hasVpnConsent();
-        if (has) {
-          Alert.alert('Start failed', 'VPN is granted but enforcement did not start. Try again.');
-        } else {
-          Alert.alert('VPN permission needed', 'Allow the VPN prompt to start enforcement.');
-        }
+        setPhase('waiting');
+        setMessage('Waiting for VPN permission…');
       }
     } catch (e) {
-      Alert.alert('Start failed', String(e));
+      setMessage(`Start failed: ${String(e)}`);
+    } finally {
+      retrying.current = false;
     }
+  }, []);
+
+  const checkAndResume = useCallback(async () => {
+    const has = await hasVpnConsent().catch(() => false);
+    if (has && pendingDomains.current) {
+      const list = pendingDomains.current;
+      pendingDomains.current = null;
+      await attemptStart(list);
+    } else if (!has) {
+      setPhase('checking');
+      setMessage('VPN: needs permission');
+    } else {
+      setPhase('ready');
+      setMessage('VPN: ready');
+    }
+  }, [attemptStart]);
+
+  useEffect(() => {
+    checkAndResume();
+
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') checkAndResume();
+    });
+
+    // Poll while waiting for consent — the system VPN dialog does not always
+    // produce a reliable AppState transition back to the app.
+    const poll = setInterval(() => {
+      if (phase === 'waiting' && pendingDomains.current) {
+        checkAndResume();
+      }
+    }, 1500);
+
+    return () => {
+      sub.remove();
+      clearInterval(poll);
+    };
+  }, [phase, checkAndResume]);
+
+  async function onStart() {
+    const list = domains.split(',').map((d) => d.trim()).filter(Boolean);
+    pendingDomains.current = list;
+    setPhase('waiting');
+    setMessage('Waiting for VPN permission…');
+    await attemptStart(list);
   }
 
   async function onStop() {
     try {
       await stopBlocking();
-      setRunning(false);
+      setPhase('ready');
+      setMessage('Enforcement stopped');
       Alert.alert('Enforcement stopped');
     } catch (e) {
       Alert.alert('Stop failed', String(e));
     }
   }
 
+  const statusColor = phase === 'running' ? '#4ade80' : phase === 'waiting' ? '#fbbf24' : '#00bcd4';
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Digital Guardian</Text>
-      <Text style={styles.status}>
-        {consented === null ? 'Checking VPN access…' : consented ? 'VPN: ready' : 'VPN: needs permission'}
-      </Text>
-      <Text style={styles.state}>{running ? 'Enforcing: ON' : 'Enforcing: OFF'}</Text>
+      <Text style={[styles.status, { color: statusColor }]}>{message}</Text>
+      <Text style={styles.state}>{phase === 'running' ? 'Enforcing: ON' : 'Enforcing: OFF'}</Text>
       <TextInput
         style={styles.input}
         placeholder="Comma-separated blocked domains"
@@ -83,11 +102,11 @@ export default function App() {
         autoCapitalize="none"
       />
       <View style={styles.row}>
-        <Button title="Start enforcement" onPress={onStart} disabled={running} />
-        <Button title="Stop enforcement" onPress={onStop} disabled={!running} />
+        <Button title="Start enforcement" onPress={onStart} disabled={phase === 'running'} />
+        <Button title="Stop enforcement" onPress={onStop} disabled={phase !== 'running'} />
       </View>
       <Text style={styles.hint}>
-        Spike: blocks listed domains only. No sync yet.
+        Blocks listed domains at the VPN layer. No sync yet.
       </Text>
       <StatusBar style="auto" />
     </View>
