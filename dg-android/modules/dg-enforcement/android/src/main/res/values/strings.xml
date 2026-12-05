@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_guard_description">Digital Guardian guard: notices when a blocked app opens.</string>
+</resources>

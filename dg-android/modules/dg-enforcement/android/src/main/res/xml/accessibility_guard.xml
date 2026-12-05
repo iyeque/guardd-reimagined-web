@@ -2,8 +2,6 @@
 <accessibility-service
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
-    android:accessibilityFeedbackType="genericFeedback"
-    android:accessibilityFlags="flagRequestInteractiveBehavior"
-    android:description="Digital Guardian guard: notices when a blocked app opens."
+    android:description="@string/accessibility_guard_description"
     android:canPerformGestures="false"
     android:canRetrieveWindowContent="false" />
