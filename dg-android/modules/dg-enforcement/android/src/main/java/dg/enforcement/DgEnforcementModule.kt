@@ -21,7 +21,9 @@ class DgEnforcementModule : Module() {
 
             val pending = VpnService.prepare(ctx)
             if (pending != null) {
-                if (activity != null) runCatching { pending.send(activity, 0, null) }
+                // prepare() returns the consent Intent (not a PendingIntent):
+                // launch it and re-call startBlocking once the user responds.
+                activity?.let { a -> runCatching { a.startActivity(pending) } }
                 return@AsyncFunction false
             }
 

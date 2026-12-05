@@ -55,7 +55,6 @@ class VpnRunner : VpnService() {
             .addAddress("10.8.0.1", 32)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("10.8.0.2")
-            .allowBlockedEstablishedConnections()
             .establish()
     } catch (e: Exception) {
         null
@@ -113,7 +112,7 @@ class VpnRunner : VpnService() {
     }
 
     private fun ByteArray.toIpv4(): String =
-        (offset until offset + 4).joinToString(".") { (this[it].toInt() and 0xFF).toString() }
+        indices.joinToString(".") { (this[it].toInt() and 0xFF).toString() }
 
     companion object {
         private const val PREFS = "dg_prefs"

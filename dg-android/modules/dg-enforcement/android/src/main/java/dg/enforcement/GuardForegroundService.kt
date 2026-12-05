@@ -41,7 +41,7 @@ class GuardForegroundService : Service() {
 
     private fun buildNotification(title: String, text: String): android.app.Notification =
         NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_vpn_ic)
+            .setSmallIcon(R.drawable.dg_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
