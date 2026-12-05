@@ -9,7 +9,6 @@ version = "1.0.0"
 android {
     namespace = "dg.enforcement"
     compileSdk = 34
-    targetSdk = 34
 
     defaultConfig {
         minSdk = 24
