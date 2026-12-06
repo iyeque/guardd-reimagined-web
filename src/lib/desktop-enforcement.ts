@@ -20,6 +20,48 @@ interface CommitmentApiRow {
 
 const API = "https://digitalguardianwellness.org/api/family";
 const SYNC_INTERVAL_MS = 30 * 60 * 1000;
+const TRANSITION_BUFFER_MS = 5 * 1000;
+
+let transitionTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function clearTransitionTimeout(): void {
+  if (transitionTimeout) {
+    clearTimeout(transitionTimeout);
+    transitionTimeout = null;
+  }
+}
+
+function scheduleNextTransitionCheck(commitments: CommitmentWithStatus[], enforcementState: { suspended: boolean; suspendedUntil: number | null; reason: string | null } | null): void {
+  clearTransitionTimeout();
+
+  const now = new Date();
+  const candidates: Date[] = [];
+
+  const nextEnd = nextBlockEnd(commitments, now);
+  if (nextEnd && nextEnd > now) {
+    candidates.push(nextEnd);
+  }
+
+  if (enforcementState?.suspended && enforcementState.suspendedUntil) {
+    const suspendEnd = new Date(enforcementState.suspendedUntil);
+    if (suspendEnd > now) {
+      candidates.push(suspendEnd);
+    }
+  }
+
+  if (candidates.length === 0) return;
+
+  const earliest = new Date(Math.min(...candidates.map((d) => d.getTime())));
+  const delay = earliest.getTime() - now.getTime() + TRANSITION_BUFFER_MS;
+
+  if (delay > 0 && delay < SYNC_INTERVAL_MS) {
+    transitionTimeout = setTimeout(() => {
+      transitionTimeout = null;
+      syncAndEnforce();
+    }, delay);
+  }
+}
+
 const COMPLETED_KEY = "dg_completed_commitments";
 const REDEMPTIONS_KEY = "dg_gamification_redemptions";
 const LAST_BLOCKED_KEY = "dg_last_blocked_domains";
@@ -264,12 +306,19 @@ export async function syncAndEnforce(): Promise<void> {
 
     // Server-authoritative suspension: the device never decides for itself.
     // If state cannot be read, fail closed and keep enforcing.
+    let enforcementState: { suspended: boolean; suspendedUntil: number | null; reason: string | null } | null = null;
     let suspended = false;
     try {
-      suspended = isSuspended(await enforcementApi.state(key));
+      enforcementState = await enforcementApi.state(key);
+      suspended = isSuspended(enforcementState);
     } catch (err) {
       console.warn("[desktop-enforcement] enforcement state unavailable; continuing to enforce", err);
     }
+
+    // Schedule a local check for the next transition (commitment end or suspension expiry)
+    // so we don't wait for the 30-min periodic sync.
+    scheduleNextTransitionCheck(commitments, enforcementState);
+
     void invoke("set_enforcement_status", {
       status: suspended ? "Suspended" : "Enforcing",
     }).catch(() => {});
