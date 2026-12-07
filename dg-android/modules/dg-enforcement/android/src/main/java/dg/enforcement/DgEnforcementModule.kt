@@ -68,11 +68,11 @@ class DgEnforcementModule : Module() {
             GuardPrefs.setBlockedApps(ctx, apps)
             true
         }
+    }
 
     /**
-     * Resolves a comma/space list of domains to IPv4 addresses. Returns an empty
-     * list if none resolve (the caller reports that rather than blackholing the
-     * whole network).
+     * Resolves a list of domains to IPv4 addresses. Returns an empty list if
+     * none resolve (the caller reports that rather than blackholing the network).
      */
     private fun resolveIps(domains: List<String>): List<String> {
         val ips = LinkedHashSet<String>()
