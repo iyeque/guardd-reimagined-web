@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.net.InetAddress
 
 class DgEnforcementModule : Module() {
     private val main = Handler(Looper.getMainLooper())
@@ -21,7 +22,7 @@ class DgEnforcementModule : Module() {
 
         // Starts the VPN. If the user has not granted VPN consent yet, launch
         // the system consent dialog (on the main thread) and return false; call
-        // again after it. Returns false + sets lastConsentError on failure.
+        // again after it. Resolves the domain list to IPs and routes only those.
         AsyncFunction("startBlocking") { domains: List<String> ->
             val ctx = appContext.reactContext ?: return@AsyncFunction false
 
@@ -31,9 +32,20 @@ class DgEnforcementModule : Module() {
                 return@AsyncFunction false
             }
 
-            VpnRunner.start(ctx, domains)
+            val ips = resolveIps(domains)
+            if (ips.isEmpty()) {
+                throw Exception("Could not resolve any blocked domain. Check the list and your connection.")
+            }
+
+            VpnRunner.clearError(ctx)
+            VpnRunner.start(ctx, ips)
             GuardForegroundService.start(ctx)
             true
+        }
+
+        AsyncFunction("lastError") {
+            val ctx = appContext.reactContext ?: return@AsyncFunction null
+            VpnRunner.lastError(ctx) ?: lastConsentError
         }
 
         // Fallback: open the system VPN settings so the user can enable a VPN
@@ -57,9 +69,27 @@ class DgEnforcementModule : Module() {
             true
         }
 
-        AsyncFunction("lastConsentError") {
-            lastConsentError
+    /**
+     * Resolves a comma/space list of domains to IPv4 addresses. Returns an empty
+     * list if none resolve (the caller reports that rather than blackholing the
+     * whole network).
+     */
+    private fun resolveIps(domains: List<String>): List<String> {
+        val ips = LinkedHashSet<String>()
+        domains.forEach { raw ->
+            val domain = raw.trim().lowercase().removePrefix("www.")
+            if (domain.isEmpty()) return@forEach
+            try {
+                InetAddress.getAllByName(domain).forEach { addr ->
+                    val host = addr.hostAddress
+                    // IPv4 only for this spike (contains dots, no colons).
+                    if (host != null && host.contains('.') && !host.contains(':')) ips.add(host)
+                }
+            } catch (_: Exception) {
+                // Unresolvable: skip so one bad entry doesn't block everything.
+            }
         }
+        return ips.toList()
     }
 
     /**

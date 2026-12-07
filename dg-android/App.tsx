@@ -21,26 +21,46 @@ export default function App() {
         setPhase('running');
         setMessage(`Enforcing: ON — blocking ${list.join(', ') || '(no domains)'}`);
         Alert.alert('Enforcement started', list.join(', ') || '(no domains)');
+        // The tunnel is established asynchronously; surface any failure so we
+        // never show a false "ON" that isn't actually blocking.
+        setTimeout(async () => {
+          const err = await lastConsentError().catch(() => null);
+          if (err) {
+            setPhase('ready');
+            setMessage(`Enforcement error: ${err}`);
+            Alert.alert('Enforcement error', err);
+          }
+        }, 2000);
       } else {
         setPhase('waiting');
         setMessage('Waiting for VPN permission…');
       }
     } catch (e) {
+      // Hard failure (e.g. a domain won't resolve): clear the pending list so
+      // the poller doesn't retry every 1.5s forever.
+      pendingDomains.current = null;
+      setPhase('ready');
       setMessage(`Start failed: ${String(e)}`);
+      Alert.alert('Start failed', String(e));
     } finally {
       retrying.current = false;
     }
   }, []);
 
   const checkAndResume = useCallback(async () => {
+    if (phase === 'running') return; // don't downgrade an active enforcement
     const has = await hasVpnConsent().catch(() => false);
     if (has && pendingDomains.current) {
       const list = pendingDomains.current;
       pendingDomains.current = null;
       await attemptStart(list);
-    } else if (!has) {
+    } else if (!has && !pendingDomains.current) {
       setPhase('checking');
       setMessage('VPN: needs permission');
+    } else if (!has) {
+      // Consent dialog is up; keep the waiting prompt rather than nagging.
+      setPhase('waiting');
+      setMessage('Waiting for VPN permission…');
     } else {
       setPhase('ready');
       setMessage('VPN: ready');
@@ -74,11 +94,6 @@ export default function App() {
     setPhase('waiting');
     setMessage('Waiting for VPN permission…');
     await attemptStart(list);
-    // If the system dialog could not be launched, tell the user why.
-    if ((phase === 'waiting') && !(await hasVpnConsent().catch(() => false))) {
-      const err = await lastConsentError().catch(() => null);
-      if (err) setMessage('Could not show the VPN prompt. Use "Open VPN settings" below.');
-    }
   }
 
   async function onStop() {
@@ -116,7 +131,7 @@ export default function App() {
         </View>
       )}
       <Text style={styles.hint}>
-        Blocks listed domains at the VPN layer. No sync yet.
+        Blocks the resolved IPs of the listed domains. Other traffic keeps working. No sync yet.
       </Text>
       <StatusBar style="auto" />
     </View>
