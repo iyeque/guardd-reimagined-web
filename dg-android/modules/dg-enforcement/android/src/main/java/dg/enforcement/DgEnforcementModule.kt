@@ -48,6 +48,12 @@ class DgEnforcementModule : Module() {
             VpnRunner.lastError(ctx) ?: lastConsentError
         }
 
+        // Consent-specific error only (not tunnel errors), so the UI can show
+        // why the permission prompt did not appear.
+        AsyncFunction("lastConsentError") {
+            lastConsentError
+        }
+
         // Fallback: open the system VPN settings so the user can enable a VPN
         // manually if the consent dialog could not be shown.
         AsyncFunction("openVpnSettings") {
@@ -104,11 +110,15 @@ class DgEnforcementModule : Module() {
                 if (activity != null) {
                     activity.startActivity(intent)
                 } else {
-                    val ctx = appContext.reactContext ?: return@post
-                    ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    val ctx = appContext.reactContext
+                    if (ctx == null) {
+                        lastConsentError = "No app context available to show the VPN prompt"
+                    } else {
+                        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
                 }
             } catch (e: Exception) {
-                lastConsentError = e.message
+                lastConsentError = "${e.javaClass.simpleName}: ${e.message}"
             }
         }
     }

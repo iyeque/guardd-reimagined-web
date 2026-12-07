@@ -11,6 +11,7 @@ export default function App() {
   const [message, setMessage] = useState('Starting…');
   const pendingDomains = useRef<string[] | null>(null);
   const retrying = useRef(false);
+  const [vpnError, setVpnError] = useState<string | null>(null);
 
   const attemptStart = useCallback(async (list: string[]) => {
     if (retrying.current) return;
@@ -88,6 +89,33 @@ export default function App() {
     };
   }, [phase, checkAndResume]);
 
+  // While waiting for the system prompt, surface any launch failure so the
+  // user is never silently stuck with a bare "Waiting" message.
+  useEffect(() => {
+    if (phase !== 'waiting') {
+      setVpnError(null);
+      return;
+    }
+    let alive = true;
+    const iv = setInterval(async () => {
+      const err = await lastConsentError().catch(() => null);
+      if (alive && err) setVpnError(err);
+    }, 1500);
+    return () => {
+      alive = false;
+      clearInterval(iv);
+    };
+  }, [phase]);
+
+  async function retryConsent() {
+    const list = pendingDomains.current ?? domains.split(',').map((d) => d.trim()).filter(Boolean);
+    pendingDomains.current = list;
+    setVpnError(null);
+    setPhase('waiting');
+    setMessage('Waiting for the Android VPN permission dialog…');
+    await attemptStart(list);
+  }
+
   async function onStart() {
     const list = domains.split(',').map((d) => d.trim()).filter(Boolean);
     pendingDomains.current = list;
@@ -127,11 +155,24 @@ export default function App() {
       </View>
       {phase === 'waiting' && (
         <View style={styles.row}>
-          <Button title="Open VPN settings" onPress={async () => { await openVpnSettings(); }} />
+          {vpnError ? (
+            <View>
+              <Text style={styles.error}>
+                The Android VPN permission prompt did not appear.{'\n'}{vpnError}
+              </Text>
+              <View style={styles.row}>
+                <Button title="Try again" onPress={retryConsent} />
+                <Button title="Open VPN settings" onPress={async () => { await openVpnSettings(); }} />
+              </View>
+            </View>
+          ) : (
+            <Button title="Open VPN settings" onPress={async () => { await openVpnSettings(); }} />
+          )}
         </View>
       )}
       <Text style={styles.hint}>
-        Blocks the resolved IPs of the listed domains. Other traffic keeps working. No sync yet.
+        Blocks the resolved IPs of the listed domains. Other traffic keeps working. No sync yet.{'\n'}
+        If the Android permission prompt never shows, use "Try again" or "Open VPN settings".
       </Text>
       <StatusBar style="auto" />
     </View>
@@ -142,6 +183,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0a2540', alignItems: 'center', justifyContent: 'center', padding: 24 },
   title: { color: '#fff', fontSize: 24, fontWeight: '700', marginBottom: 8 },
   status: { color: '#00bcd4', fontSize: 16, marginBottom: 4 },
+  error: { color: '#f87171', fontSize: 13, textAlign: 'center', marginBottom: 8 },
   state: { color: '#fff', fontSize: 14, marginBottom: 24 },
   input: {
     width: '100%', backgroundColor: '#fff', borderRadius: 8, padding: 12,
