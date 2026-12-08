@@ -25,3 +25,7 @@ export function openVpnSettings(): Promise<boolean> {
 export function lastConsentError(): Promise<string | null> {
   return Native.lastConsentError();
 }
+
+export function checkVpnConflict(): Promise<string> {
+  return Native.checkVpnConflict();
+}

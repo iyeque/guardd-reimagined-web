@@ -1,5 +1,6 @@
 package dg.enforcement
 
+import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.Handler
@@ -20,9 +21,17 @@ class DgEnforcementModule : Module() {
             VpnService.prepare(ctx) == null
         }
 
-        // Starts the VPN. If the user has not granted VPN consent yet, launch
-        // the system consent dialog (on the main thread) and return false; call
-        // again after it. Resolves the domain list to IPs and routes only those.
+        AsyncFunction("checkVpnConflict") {
+            val ctx = appContext.reactContext ?: return@AsyncFunction ""
+            val connectivity = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val activeNetwork = connectivity.activeNetwork ?: return@AsyncFunction ""
+            val vpnInterfaces = connectivity.getNetworkCapabilities(activeNetwork)?.transportTypes
+            if (vpnInterfaces != null && android.net.NetworkCapabilities.TRANSPORT_VPN in vpnInterfaces) {
+                return@AsyncFunction "Another VPN is active. Please disconnect it first."
+            }
+            ""
+        }
+
         AsyncFunction("startBlocking") { domains: List<String> ->
             val ctx = appContext.reactContext ?: return@AsyncFunction false
 
@@ -48,14 +57,10 @@ class DgEnforcementModule : Module() {
             VpnRunner.lastError(ctx) ?: lastConsentError
         }
 
-        // Consent-specific error only (not tunnel errors), so the UI can show
-        // why the permission prompt did not appear.
         AsyncFunction("lastConsentError") {
             lastConsentError
         }
 
-        // Fallback: open the system VPN settings so the user can enable a VPN
-        // manually if the consent dialog could not be shown.
         AsyncFunction("openVpnSettings") {
             val ctx = appContext.reactContext ?: return@AsyncFunction false
             launchOnMain(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
@@ -76,10 +81,6 @@ class DgEnforcementModule : Module() {
         }
     }
 
-    /**
-     * Resolves a list of domains to IPv4 addresses. Returns an empty list if
-     * none resolve (the caller reports that rather than blackholing the network).
-     */
     private fun resolveIps(domains: List<String>): List<String> {
         val ips = LinkedHashSet<String>()
         domains.forEach { raw ->
@@ -88,21 +89,13 @@ class DgEnforcementModule : Module() {
             try {
                 InetAddress.getAllByName(domain).forEach { addr ->
                     val host = addr.hostAddress
-                    // IPv4 only for this spike (contains dots, no colons).
                     if (host != null && host.contains('.') && !host.contains(':')) ips.add(host)
                 }
-            } catch (_: Exception) {
-                // Unresolvable: skip so one bad entry doesn't block everything.
-            }
+            } catch (_: Exception) { }
         }
         return ips.toList()
     }
 
-    /**
-     * AsyncFunctions run off the main thread, but activity launches must happen
-     * on the main thread or they silently fail. Post to the main thread and
-     * record any failure so the JS layer can show a real message.
-     */
     private fun launchOnMain(intent: Intent) {
         main.post {
             try {

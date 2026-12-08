@@ -1,47 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Button, StyleSheet, Text, View, TextInput, Alert } from 'react-native';
+import { AppState, Button, StyleSheet, Text, View, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { hasVpnConsent, startBlocking, stopBlocking, openVpnSettings, lastConsentError } from './modules/dg-enforcement';
+import { hasVpnConsent, startBlocking, stopBlocking, openVpnSettings, lastConsentError, checkVpnConflict } from './modules/dg-enforcement';
 
-type Phase = 'checking' | 'ready' | 'waiting' | 'running';
+type Phase = 'onboarding' | 'checking' | 'conflict' | 'ready' | 'waiting' | 'running';
 
 export default function App() {
   const [domains, setDomains] = useState('example.com');
-  const [phase, setPhase] = useState<Phase>('checking');
-  const [message, setMessage] = useState('Starting…');
+  const [phase, setPhase] = useState<Phase>('onboarding');
+  const [message, setMessage] = useState('');
+  const [vpnError, setVpnError] = useState<string | null>(null);
+  const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const pendingDomains = useRef<string[] | null>(null);
   const retrying = useRef(false);
-  const [vpnError, setVpnError] = useState<string | null>(null);
 
   const attemptStart = useCallback(async (list: string[]) => {
     if (retrying.current) return;
     retrying.current = true;
+    setVpnError(null);
     try {
       const ok = await startBlocking(list);
       if (ok) {
         setPhase('running');
-        setMessage(`Enforcing: ON — blocking ${list.join(', ') || '(no domains)'}`);
+        setMessage('Enforcing: ON — blocking ' + (list.join(', ') || '(no domains)'));
         Alert.alert('Enforcement started', list.join(', ') || '(no domains)');
-        // The tunnel is established asynchronously; surface any failure so we
-        // never show a false "ON" that isn't actually blocking.
         setTimeout(async () => {
           const err = await lastConsentError().catch(() => null);
           if (err) {
             setPhase('ready');
-            setMessage(`Enforcement error: ${err}`);
+            setMessage('Enforcement error: ' + err);
             Alert.alert('Enforcement error', err);
           }
         }, 2000);
       } else {
         setPhase('waiting');
-        setMessage('Waiting for VPN permission…');
+        setMessage('Waiting for the Android VPN permission dialog...');
       }
     } catch (e) {
-      // Hard failure (e.g. a domain won't resolve): clear the pending list so
-      // the poller doesn't retry every 1.5s forever.
       pendingDomains.current = null;
       setPhase('ready');
-      setMessage(`Start failed: ${String(e)}`);
+      setMessage('Start failed: ' + String(e));
       Alert.alert('Start failed', String(e));
     } finally {
       retrying.current = false;
@@ -49,62 +47,43 @@ export default function App() {
   }, []);
 
   const checkAndResume = useCallback(async () => {
-    if (phase === 'running') return; // don't downgrade an active enforcement
+    if (phase === 'running') return;
     const has = await hasVpnConsent().catch(() => false);
     if (has && pendingDomains.current) {
       const list = pendingDomains.current;
       pendingDomains.current = null;
       await attemptStart(list);
     } else if (!has && !pendingDomains.current) {
-      setPhase('checking');
+      setPhase('ready');
       setMessage('VPN: needs permission');
     } else if (!has) {
-      // Consent dialog is up; keep the waiting prompt rather than nagging.
       setPhase('waiting');
-      setMessage('Waiting for VPN permission…');
+      setMessage('Waiting for the Android VPN permission dialog...');
     } else {
       setPhase('ready');
       setMessage('VPN: ready');
     }
-  }, [attemptStart]);
+  }, [attemptStart, phase]);
 
   useEffect(() => {
     checkAndResume();
-
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') checkAndResume();
     });
-
-    // Poll while waiting for consent — the system VPN dialog does not always
-    // produce a reliable AppState transition back to the app.
     const poll = setInterval(() => {
-      if (phase === 'waiting' && pendingDomains.current) {
-        checkAndResume();
-      }
+      if (phase === 'waiting' && pendingDomains.current) checkAndResume();
     }, 1500);
-
-    return () => {
-      sub.remove();
-      clearInterval(poll);
-    };
+    return () => { sub.remove(); clearInterval(poll); };
   }, [phase, checkAndResume]);
 
-  // While waiting for the system prompt, surface any launch failure so the
-  // user is never silently stuck with a bare "Waiting" message.
   useEffect(() => {
-    if (phase !== 'waiting') {
-      setVpnError(null);
-      return;
-    }
+    if (phase !== 'waiting') { setVpnError(null); return; }
     let alive = true;
     const iv = setInterval(async () => {
       const err = await lastConsentError().catch(() => null);
       if (alive && err) setVpnError(err);
     }, 1500);
-    return () => {
-      alive = false;
-      clearInterval(iv);
-    };
+    return () => { alive = false; clearInterval(iv); };
   }, [phase]);
 
   async function retryConsent() {
@@ -112,15 +91,22 @@ export default function App() {
     pendingDomains.current = list;
     setVpnError(null);
     setPhase('waiting');
-    setMessage('Waiting for the Android VPN permission dialog…');
+    setMessage('Waiting for the Android VPN permission dialog...');
     await attemptStart(list);
   }
 
   async function onStart() {
+    setConflictMsg(null);
+    const conflict = await checkVpnConflict().catch(() => '');
+    if (conflict) {
+      setConflictMsg(conflict);
+      setPhase('conflict');
+      return;
+    }
     const list = domains.split(',').map((d) => d.trim()).filter(Boolean);
     pendingDomains.current = list;
     setPhase('waiting');
-    setMessage('Waiting for VPN permission…');
+    setMessage('Waiting for the Android VPN permission dialog...');
     await attemptStart(list);
   }
 
@@ -135,30 +121,80 @@ export default function App() {
     }
   }
 
-  const statusColor = phase === 'running' ? '#4ade80' : phase === 'waiting' ? '#fbbf24' : '#00bcd4';
+  function goToReady() {
+    setPhase('ready');
+    setMessage('VPN: ready');
+  }
+
+  const statusColor = phase === 'running' ? '#4ade80' : phase === 'waiting' ? '#fbbf24' : phase === 'conflict' ? '#f87171' : '#00bcd4';
+
+  if (phase === 'onboarding') {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.title}>Digital Guardian</Text>
+        <Text style={styles.subtitle}>Phone Enforcement</Text>
+        <View style={styles.card}>
+          <Text style={styles.onboardTitle}>How it works</Text>
+          <Text style={styles.onboardText}>
+            To block websites on your phone, Digital Guardian uses Android's built-in VPN feature.
+            This lets the app see network traffic and drop connections to the sites you choose,
+            while everything else keeps working normally.
+          </Text>
+          <Text style={styles.onboardTitle}>What you'll see</Text>
+          <Text style={styles.onboardText}>
+            When you tap "Start enforcement" below, Android will show a system prompt:
+            "Digital Guardian would like to set up a VPN connection." Tap Allow.
+          </Text>
+          <Text style={styles.onboardTitle}>Important</Text>
+          <Text style={styles.onboardText}>
+            Only one VPN can run at a time. If you have another VPN app active,
+            please disconnect it first - otherwise the prompt won't appear.
+          </Text>
+        </View>
+        <View style={styles.primaryButtonWrap}><Button title="Start enforcement" onPress={onStart} /></View>
+        <StatusBar style="auto" />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Digital Guardian</Text>
       <Text style={[styles.status, { color: statusColor }]}>{message}</Text>
       <Text style={styles.state}>{phase === 'running' ? 'Enforcing: ON' : 'Enforcing: OFF'}</Text>
+
       <TextInput
         style={styles.input}
         placeholder="Comma-separated blocked domains"
         value={domains}
         onChangeText={setDomains}
         autoCapitalize="none"
+        editable={phase !== 'running'}
       />
+
+      {phase === 'conflict' && (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorTitle}>Another VPN is active</Text>
+          <Text style={styles.errorText}>{conflictMsg}</Text>
+          <View style={styles.row}>
+            <Button title="Open VPN settings" onPress={async () => { await openVpnSettings(); }} />
+            <Button title="I've disconnected it" onPress={goToReady} />
+          </View>
+        </View>
+      )}
+
       <View style={styles.row}>
-        <Button title="Start enforcement" onPress={onStart} disabled={phase === 'running'} />
+        <Button title="Start enforcement" onPress={onStart} disabled={phase === 'running' || phase === 'waiting' || phase === 'conflict'} />
         <Button title="Stop enforcement" onPress={onStop} disabled={phase !== 'running'} />
       </View>
+
       {phase === 'waiting' && (
         <View style={styles.row}>
           {vpnError ? (
             <View>
               <Text style={styles.error}>
-                The Android VPN permission prompt did not appear.{'\n'}{vpnError}
+                The Android VPN permission prompt did not appear.
+{vpnError}
               </Text>
               <View style={styles.row}>
                 <Button title="Try again" onPress={retryConsent} />
@@ -166,12 +202,17 @@ export default function App() {
               </View>
             </View>
           ) : (
-            <Button title="Open VPN settings" onPress={async () => { await openVpnSettings(); }} />
+            <View style={styles.waitingHint}>
+              <ActivityIndicator size="small" color="#00bcd4" style={{marginRight: 8}} />
+              <Text style={styles.hint}>Waiting for the Android VPN permission dialog...</Text>
+            </View>
           )}
         </View>
       )}
+
       <Text style={styles.hint}>
-        Blocks the resolved IPs of the listed domains. Other traffic keeps working. No sync yet.{'\n'}
+        Blocks the resolved IPs of the listed domains. Other traffic keeps working. No sync yet.
+
         If the Android permission prompt never shows, use "Try again" or "Open VPN settings".
       </Text>
       <StatusBar style="auto" />
@@ -181,14 +222,21 @@ export default function App() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0a2540', alignItems: 'center', justifyContent: 'center', padding: 24 },
-  title: { color: '#fff', fontSize: 24, fontWeight: '700', marginBottom: 8 },
+  title: { color: '#fff', fontSize: 24, fontWeight: '700', marginBottom: 4 },
+  subtitle: { color: '#00bcd4', fontSize: 14, marginBottom: 24 },
   status: { color: '#00bcd4', fontSize: 16, marginBottom: 4 },
-  error: { color: '#f87171', fontSize: 13, textAlign: 'center', marginBottom: 8 },
   state: { color: '#fff', fontSize: 14, marginBottom: 24 },
-  input: {
-    width: '100%', backgroundColor: '#fff', borderRadius: 8, padding: 12,
-    color: '#0a2540', marginBottom: 16,
-  },
-  row: { width: '100%', gap: 8, marginBottom: 16 },
-  hint: { color: '#9fb3c8', fontSize: 12, textAlign: 'center' },
+  input: { width: '100%', backgroundColor: '#fff', borderRadius: 8, padding: 12, color: '#0a2540', marginBottom: 16 },
+  row: { width: '100%', gap: 8, marginBottom: 16, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
+  hint: { color: '#9fb3c8', fontSize: 12, textAlign: 'center', marginTop: 8 },
+  error: { color: '#f87171', fontSize: 13, textAlign: 'center', marginBottom: 8 },
+  primaryButtonWrap: { width: '100%', marginBottom: 16 },
+  primaryButton: { width: '100%' },
+  card: { width: '100%', backgroundColor: '#11304d', borderRadius: 12, padding: 16, marginBottom: 16 },
+  onboardTitle: { color: '#00bcd4', fontSize: 14, fontWeight: '600', marginBottom: 6, marginTop: 12 },
+  onboardText: { color: '#d0e8f2', fontSize: 13, lineHeight: 20, marginBottom: 4 },
+  errorCard: { width: '100%', backgroundColor: '#3d1a1a', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: '#f87171' },
+  errorTitle: { color: '#fca5a5', fontSize: 14, fontWeight: '600', marginBottom: 6 },
+  errorText: { color: '#fecaca', fontSize: 13, lineHeight: 20, marginBottom: 12 },
+  waitingHint: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
 });
