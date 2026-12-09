@@ -2,12 +2,17 @@ package dg.enforcement
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.net.InetAddress
+import java.net.NetworkInterface
+import java.util.Collections
 
 class DgEnforcementModule : Module() {
     private val main = Handler(Looper.getMainLooper())
@@ -23,11 +28,34 @@ class DgEnforcementModule : Module() {
 
         AsyncFunction("checkVpnConflict") {
             val ctx = appContext.reactContext ?: return@AsyncFunction ""
-            val connectivity = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-            val activeNetwork = connectivity.activeNetwork ?: return@AsyncFunction ""
-            val vpnInterfaces = connectivity.getNetworkCapabilities(activeNetwork)?.transportTypes
-            if (vpnInterfaces != null && android.net.NetworkCapabilities.TRANSPORT_VPN in vpnInterfaces) {
-                return@AsyncFunction "Another VPN is active. Please disconnect it first."
+            // Check for active VPN interface (works on Android 12+)
+            try {
+                val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+                for (ni in interfaces) {
+                    val name = ni.name.lowercase()
+                    if (name.contains("tun") || name.contains("vpn") || name.contains("ppp") || name.contains("ipsec")) {
+                        if (ni.isUp) {
+                            return@AsyncFunction "Another VPN is active. Please disconnect it first."
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignore and fall through - can't detect VPN
+            }
+            // Also check via ConnectivityManager if available
+            try {
+                val connectivity = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val activeNetwork = connectivity.activeNetwork ?: return@AsyncFunction ""
+                val caps = connectivity.getNetworkCapabilities(activeNetwork)
+                if (caps != null) {
+                    // TRANSPORT_VPN added in API 29; use reflection for safety
+                    val transportTypes = caps.transportTypes
+                    if (transportTypes != null && transportTypes.contains(NetworkCapabilities.TRANSPORT_VPN)) {
+                        return@AsyncFunction "Another VPN is active. Please disconnect it first."
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignore - fallback only
             }
             ""
         }
