@@ -2,9 +2,6 @@ package dg.enforcement
 
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
@@ -40,22 +37,7 @@ class DgEnforcementModule : Module() {
                     }
                 }
             } catch (_: Exception) {
-                // Ignore and fall through - can't detect VPN
-            }
-            // Also check via ConnectivityManager if available
-            try {
-                val connectivity = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                val activeNetwork = connectivity.activeNetwork ?: return@AsyncFunction ""
-                val caps = connectivity.getNetworkCapabilities(activeNetwork)
-                if (caps != null) {
-                    // TRANSPORT_VPN added in API 29; use reflection for safety
-                    val transportTypes = caps.transportTypes
-                    if (transportTypes != null && transportTypes.contains(NetworkCapabilities.TRANSPORT_VPN)) {
-                        return@AsyncFunction "Another VPN is active. Please disconnect it first."
-                    }
-                }
-            } catch (_: Exception) {
-                // Ignore - fallback only
+                // Ignore - can't detect VPN, proceed anyway
             }
             ""
         }
