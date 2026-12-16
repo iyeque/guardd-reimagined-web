@@ -1,18 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Button, StyleSheet, Text, View, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { hasVpnConsent, startBlocking, stopBlocking, openVpnSettings, lastConsentError, checkVpnConflict } from './modules/dg-enforcement';
+import * as SplashScreen from 'expo-splash-screen';
+import { hasVpnConsent, startBlocking, stopBlocking, openVpnSettings, openAccessibilitySettings, setBlockedApps, lastConsentError, lastError, checkVpnConflict } from './modules/dg-enforcement';
 
 type Phase = 'onboarding' | 'checking' | 'conflict' | 'ready' | 'waiting' | 'running';
 
 export default function App() {
   const [domains, setDomains] = useState('example.com');
+  const [blockedApps, setBlockedAppsText] = useState('');
   const [phase, setPhase] = useState<Phase>('onboarding');
   const [message, setMessage] = useState('');
   const [vpnError, setVpnError] = useState<string | null>(null);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const pendingDomains = useRef<string[] | null>(null);
   const retrying = useRef(false);
+  // Set when the user taps "I've disconnected it" so the conflict gate does not
+  // block them again on the very next start attempt.
+  const conflictAcknowledged = useRef(false);
+
+  useEffect(() => {
+    // Hide the splash once the first screen has rendered.
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
 
   const attemptStart = useCallback(async (list: string[]) => {
     if (retrying.current) return;
@@ -25,7 +35,7 @@ export default function App() {
         setMessage('Enforcing: ON — blocking ' + (list.join(', ') || '(no domains)'));
         Alert.alert('Enforcement started', list.join(', ') || '(no domains)');
         setTimeout(async () => {
-          const err = await lastConsentError().catch(() => null);
+          const err = (await lastError().catch(() => null)) ?? (await lastConsentError().catch(() => null));
           if (err) {
             setPhase('ready');
             setMessage('Enforcement error: ' + err);
@@ -97,12 +107,19 @@ export default function App() {
 
   async function onStart() {
     setConflictMsg(null);
-    const conflict = await checkVpnConflict().catch(() => '');
-    if (conflict) {
-      setConflictMsg(conflict);
-      setPhase('conflict');
-      return;
+    if (!conflictAcknowledged.current) {
+      const conflict = await checkVpnConflict().catch(() => '');
+      if (conflict) {
+        setConflictMsg(conflict);
+        setPhase('conflict');
+        return;
+      }
     }
+    conflictAcknowledged.current = false;
+    // Push the blocked-app list to native storage so the accessibility guard
+    // knows which app launches to gate.
+    const appList = blockedApps.split(',').map((p) => p.trim()).filter(Boolean);
+    await setBlockedApps(appList).catch(() => {});
     const list = domains.split(',').map((d) => d.trim()).filter(Boolean);
     pendingDomains.current = list;
     setPhase('waiting');
@@ -122,6 +139,7 @@ export default function App() {
   }
 
   function goToReady() {
+    conflictAcknowledged.current = true;
     setPhase('ready');
     setMessage('VPN: ready');
   }
@@ -172,6 +190,15 @@ export default function App() {
         editable={phase !== 'running'}
       />
 
+      <TextInput
+        style={styles.input}
+        placeholder="Blocked app packages (comma-separated)"
+        value={blockedApps}
+        onChangeText={setBlockedAppsText}
+        autoCapitalize="none"
+        editable={phase !== 'running'}
+      />
+
       {phase === 'conflict' && (
         <View style={styles.errorCard}>
           <Text style={styles.errorTitle}>Another VPN is active</Text>
@@ -186,6 +213,7 @@ export default function App() {
       <View style={styles.row}>
         <Button title="Start enforcement" onPress={onStart} disabled={phase === 'running' || phase === 'waiting' || phase === 'conflict'} />
         <Button title="Stop enforcement" onPress={onStop} disabled={phase !== 'running'} />
+        <Button title="App guard settings" onPress={async () => { await openAccessibilitySettings(); }} />
       </View>
 
       {phase === 'waiting' && (

@@ -80,10 +80,7 @@ class VpnRunner : VpnService() {
         }
     }
 
-    private fun loadBlockedIps(): List<String> {
-        val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_IPS, "") ?: ""
-        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-    }
+    private fun loadBlockedIps(): List<String> = blockedIps(this)
 
     private fun setError(msg: String) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_ERROR, msg).apply()
@@ -97,18 +94,34 @@ class VpnRunner : VpnService() {
         private const val PREFS = "dg_prefs"
         private const val KEY_IPS = "blocked_ips"
         private const val KEY_ERROR = "last_error"
+        private const val KEY_ENABLED = "enabled"
         const val ACTION_START = "dg.enforcement.START"
         const val ACTION_STOP = "dg.enforcement.STOP"
 
         fun start(context: Context, ips: List<String>) {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            prefs.edit().putString(KEY_IPS, ips.joinToString(",")).apply()
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_IPS, ips.joinToString(","))
+                .putBoolean(KEY_ENABLED, true)
+                .apply()
             val intent = Intent(context, VpnRunner::class.java).setAction(ACTION_START)
             context.startService(intent)
         }
 
         fun stop(context: Context) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_ENABLED, false)
+                .apply()
             context.startService(Intent(context, VpnRunner::class.java).setAction(ACTION_STOP))
+        }
+
+        /** True when the user had enforcement switched on at the last start. */
+        fun isEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+
+        /** The IPs blocked at the last start, so enforcement can resume after a reboot. */
+        fun blockedIps(context: Context): List<String> {
+            val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_IPS, "") ?: ""
+            return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         }
 
         fun setError(context: Context, msg: String) {

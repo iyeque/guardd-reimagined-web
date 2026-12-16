@@ -25,15 +25,18 @@ class DgEnforcementModule : Module() {
 
         AsyncFunction("checkVpnConflict") {
             val ctx = appContext.reactContext ?: return@AsyncFunction ""
-            // Check for active VPN interface (works on Android 12+)
+            // Check for an active third-party VPN interface.
             try {
                 val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
                 for (ni in interfaces) {
                     val name = ni.name.lowercase()
-                    if (name.contains("tun") || name.contains("vpn") || name.contains("ppp") || name.contains("ipsec")) {
-                        if (ni.isUp) {
-                            return@AsyncFunction "Another VPN is active. Please disconnect it first."
-                        }
+                    // Skip loopback and the kernel tunnel pseudo-interfaces
+                    // (e.g. tunl0) that are always present and are not VPNs.
+                    if (name == "lo" || name == "tunl0" || name == "ip6tnl0" || name == "sit0") continue
+                    val looksLikeVpn = name.startsWith("tun") || name.startsWith("ppp") ||
+                        name.contains("vpn") || name.contains("ipsec")
+                    if (looksLikeVpn && ni.isUp) {
+                        return@AsyncFunction "Another VPN is active. Please disconnect it first."
                     }
                 }
             } catch (_: Exception) {
@@ -74,6 +77,12 @@ class DgEnforcementModule : Module() {
         AsyncFunction("openVpnSettings") {
             val ctx = appContext.reactContext ?: return@AsyncFunction false
             launchOnMain(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
+            true
+        }
+
+        AsyncFunction("openAccessibilitySettings") {
+            val ctx = appContext.reactContext ?: return@AsyncFunction false
+            launchOnMain(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             true
         }
 

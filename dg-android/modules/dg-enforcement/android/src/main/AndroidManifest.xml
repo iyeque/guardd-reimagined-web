@@ -7,9 +7,14 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application>
+        <!-- Gate activity opened by the accessibility guard. -->
+        <activity
+            android:name="dg.enforcement.MainGateActivity"
+            android:exported="false" />
+
         <!-- VPN service: blocks domains at the network layer. -->
         <service
-            android:name=".VpnRunner"
+            android:name="dg.enforcement.VpnRunner"
             android:exported="false"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
@@ -19,7 +24,7 @@
 
         <!-- Accessibility guard: app-launch notice when a blocked app opens. -->
         <service
-            android:name=".GuardAccessibilityService"
+            android:name="dg.enforcement.GuardAccessibilityService"
             android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
@@ -32,8 +37,18 @@
 
         <!-- Persistent foreground service for the VPN session. -->
         <service
-            android:name=".GuardForegroundService"
+            android:name="dg.enforcement.GuardForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Restarts enforcement after a reboot if it was left switched on. -->
+        <receiver
+            android:name="dg.enforcement.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

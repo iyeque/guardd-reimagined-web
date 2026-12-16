@@ -22,8 +22,16 @@ export function openVpnSettings(): Promise<boolean> {
   return Native.openVpnSettings();
 }
 
+export function openAccessibilitySettings(): Promise<boolean> {
+  return Native.openAccessibilitySettings();
+}
+
 export function lastConsentError(): Promise<string | null> {
   return Native.lastConsentError();
+}
+
+export function lastError(): Promise<string | null> {
+  return Native.lastError();
 }
 
 export function checkVpnConflict(): Promise<string> {

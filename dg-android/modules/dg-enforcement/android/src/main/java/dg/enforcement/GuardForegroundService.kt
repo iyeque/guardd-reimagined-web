@@ -28,6 +28,13 @@ class GuardForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_BOOT) {
+            // Already foreground here (see onCreate), so starting the VPN service
+            // from this background-launched context is allowed.
+            if (VpnRunner.isEnabled(this)) {
+                VpnRunner.start(this, VpnRunner.blockedIps(this))
+            }
+        }
         return START_STICKY
     }
 
@@ -51,9 +58,20 @@ class GuardForegroundService : Service() {
         private const val CHANNEL = "enforcement"
         private const val NOTIF_ID = 42
         const val ACTION_STOP = "dg.enforcement.STOP_SERVICE"
+        const val ACTION_BOOT = "dg.enforcement.BOOT"
 
         fun start(context: Context) {
             val intent = Intent(context, GuardForegroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        /** Re-arms enforcement after a reboot. Safe to call from a boot receiver. */
+        fun startForBoot(context: Context) {
+            val intent = Intent(context, GuardForegroundService::class.java).setAction(ACTION_BOOT)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {

@@ -12,5 +12,4 @@ import App from './App';
 // the environment is set up appropriately
 registerRootComponent(App);
 
-// Hide the splash once the root view has laid out at least once.
-SplashScreen.hideAsync().catch(() => {});
+// The splash is hidden from App's first effect, once the root view has rendered.
