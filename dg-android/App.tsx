@@ -20,9 +20,19 @@ export default function App() {
   const conflictAcknowledged = useRef(false);
 
   useEffect(() => {
-    // Hide the splash once the first screen has rendered.
-    SplashScreen.hideAsync().catch(() => {});
-  }, []);
+      // Hide the splash once the first screen has rendered.
+      SplashScreen.hideAsync().catch(() => {});
+    }, []);
+
+    // Push blocked-apps to native on every edit (debounced) so the accessibility
+    // guard reflects the latest list even before "Start enforcement" is tapped.
+    useEffect(() => {
+      const appList = blockedApps.split(',').map((p) => p.trim()).filter(Boolean);
+      const t = setTimeout(() => {
+        setBlockedApps(appList).catch(() => {});
+      }, 400);
+      return () => clearTimeout(t);
+    }, [blockedApps]);
 
   const attemptStart = useCallback(async (list: string[]) => {
     if (retrying.current) return;
