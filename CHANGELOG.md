@@ -1,6 +1,35 @@
 # Changelog
 
-## [1.2.0] - 2026-04-18 (Current Stable Commit: 8652c03)
+## [1.4.0] - 2026-09-30
+
+### Added
+- **Android Enforcement Spike (Expo SDK 58)**: New `dg-android/` app with local Kotlin module `modules/dg-enforcement` implementing VPN domain blocking via `VpnService` (per-IP `/32` routing), accessibility-service app guard stub, and boot-resume via `BootReceiver`.
+  - `VpnRunner` routes only resolved blocked IPs, keeping the rest of the phone online.
+  - `DgEnforcementModule` surfaces consent-launch errors and tunnel errors (previously hidden).
+  - `MainGateActivity` added and declared in manifest for accessibility guard.
+
+### Fixed
+- **Android**: VPN consent flow unblocked (conflict-check dead-end broken, interface scan skips kernel pseudo-interfaces `tunl0`/`lo`/`ip6tnl0`/`sit0`), tunnel errors surfaced instead of false "Enforcing: ON", manifest components fully-qualified, boot resume added.
+
+---
+
+## [1.3.0] - 2026-07-18
+
+### Added
+- **Backend Claim Store**: New `site_claims` table and `/api/claims` public/admin routes for managing marketing claims.
+- **Admin Seed Route**: `/api/admin/seed-claims` to populate default claims.
+- **Migration Stub**: Added `scripts/migrate.ts` and `db:migrate` script entrypoint for future schema migrations.
+
+### Improved
+- **Claim Hygiene**: Replaced hardcoded marketing numbers in `Stats.tsx`, `ScreenTimeManagement.tsx`, `EducationalGames.tsx`, and `Contact.tsx` with backend-backed claims and safe fallbacks.
+- **Resilience**: Made `useWellness` fallback-safe to prevent entire-app render crashes when context is momentarily unavailable.
+
+### Database
+- Messages and mentor applications are persisted in Postgres and reviewable in `/admin`.
+
+---
+
+## [1.2.0] - 2026-04-18
 
 ### Added
 - **Legal Modal Architecture**: Replaced standalone `/terms` and `/privacy` pages with robust, instant-loading modals. This resolved persistent Vercel routing (404/500) errors.
@@ -48,18 +77,8 @@
 - **Navigation Syntax Error**: Resolved a crash caused by duplicate closing braces in the Navigation component.
 - **Port Conflict**: Updated Vite configuration to default to port `5173` to avoid `EACCES` errors on port `8080`.
 
-... (previous entries) ...
+---
 
-## [1.3.0] - 2026-07-18
+## [previous entries]
 
-### Added
-- **Backend Claim Store**: New `site_claims` table and `/api/claims` public/admin routes for managing marketing claims.
-- **Admin Seed Route**: `/api/admin/seed-claims` to populate default claims.
-- **Migration Stub**: Added `scripts/migrate.ts` and `db:migrate` script entrypoint for future schema migrations.
-
-### Improved
-- **Claim Hygiene**: Replaced hardcoded marketing numbers in `Stats.tsx`, `ScreenTimeManagement.tsx`, `EducationalGames.tsx`, and `Contact.tsx` with backend-backed claims and safe fallbacks.
-- **Resilience**: Made `useWellness` fallback-safe to prevent entire-app render crashes when context is momentarily unavailable.
-
-### Database
-- Messages and mentor applications are persisted in Postgres and reviewable in `/admin`.
+- See git history for earlier releases.
